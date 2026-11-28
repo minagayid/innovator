@@ -5,7 +5,8 @@
  * intentionally publishes documentation, visual assets, source links and
  * regeneration commands only.
  */
-import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
@@ -77,8 +78,17 @@ function ensureCopy(relativeSource, relativeDestination) {
 rmSync(output, { recursive: true, force: true });
 mkdirSync(resolve(output, "assets"), { recursive: true });
 for (const [source, destination] of assetSources) ensureCopy(source, `assets/${destination}`);
-ensureCopy("scripts/local-candidate.mjs", "local-candidate.mjs");
-ensureCopy("scripts/local-candidate-ui.mjs", "local-candidate-ui.mjs");
+// GitHub Pages caches paths for ten minutes. Content-address both sides of the
+// module import so new builds cannot execute a previously cached generator.
+const fingerprint = (content) => createHash("sha256").update(content).digest("hex").slice(0, 16);
+const candidateCode = readFileSync(resolve(root, "scripts/local-candidate.mjs"), "utf8");
+const candidateAsset = `local-candidate.${fingerprint(candidateCode)}.mjs`;
+writeFileSync(resolve(output, candidateAsset), candidateCode);
+const originalUi = readFileSync(resolve(root, "scripts/local-candidate-ui.mjs"), "utf8");
+const uiCode = originalUi.replace('from "./local-candidate.mjs"', `from "./${candidateAsset}"`);
+if (uiCode === originalUi) throw new Error("Local draft UI import was not found.");
+const uiAsset = `local-candidate-ui.${fingerprint(uiCode)}.mjs`;
+writeFileSync(resolve(output, uiAsset), uiCode);
 
 const cards = artifacts.map((item) => `
   <article class="card" style="--accent:${item.color}">
@@ -185,7 +195,7 @@ const html = `<!doctype html>
 <header><div class="wrap"><p class="eyebrow">Static companion archive</p><h1>Innovator<br>reproducible engineering</h1><p>Versioned research workspaces for bounded invention mechanisms, finite validation models, test gates, technical diagrams and traceable source files.</p></div></header>
 <main class="wrap"><section class="notice"><p><strong>Research boundary.</strong> This static archive is not the full server-rendered Innovator application. The local builder runs in your browser with no AI model or external transmission. The separate live trial uses a token supplied by the tester and calls Hugging Face directly. Each archive item is finite research evidence—not a build release, safety case, certificate, mission result, carbon-removal claim or commercial product.</p></section>${localPanel}<section class="grid">${cards}</section>${trialPanel}<section class="schematics"><p class="eyebrow" style="--accent:#8a5f36">NEREID technical schematics</p><h2>Common capsule, fail-closed supervisor and qualification sequence</h2><p>These are system schematics only. They have no dimensions, fabrication tolerances, load ratings, wiring release or approval status.</p><img src="assets/nereid_common_capsule_architecture.png" alt="NEREID common safety capsule and separate mobility kits schematic"><img src="assets/nereid_fail_closed_supervisor.png" alt="NEREID fail-closed mode supervisor schematic"><img src="assets/nereid_qualification_sequence.png" alt="NEREID qualification sequence schematic"></section></main>
 <footer><div class="wrap">Generated from the public <a href="${repository}" target="_blank" rel="noreferrer">Innovator repository</a>. Review source, assumptions, controls and proof gaps before reusing any result.</div></footer>${trialScript}
-<script type="module" src="local-candidate-ui.mjs"></script>
+<script type="module" src="${uiAsset}"></script>
 </body></html>`;
 
 writeFileSync(resolve(output, "index.html"), html);
