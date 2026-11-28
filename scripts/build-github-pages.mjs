@@ -77,6 +77,8 @@ function ensureCopy(relativeSource, relativeDestination) {
 rmSync(output, { recursive: true, force: true });
 mkdirSync(resolve(output, "assets"), { recursive: true });
 for (const [source, destination] of assetSources) ensureCopy(source, `assets/${destination}`);
+ensureCopy("scripts/local-candidate.mjs", "local-candidate.mjs");
+ensureCopy("scripts/local-candidate-ui.mjs", "local-candidate-ui.mjs");
 
 const cards = artifacts.map((item) => `
   <article class="card" style="--accent:${item.color}">
@@ -90,6 +92,22 @@ const cards = artifacts.map((item) => `
       <a href="${sourceRoot}/${item.source}" target="_blank" rel="noreferrer">Open versioned source ↗</a>
     </div>
   </article>`).join("\n");
+
+const localPanel = `
+<section id="local-draft" style="margin:0 0 42px;padding:26px;border:1px solid #bcd8c5;border-radius:14px;background:#f0f8f2">
+  <p class="eyebrow" style="--accent:#2c735b">Private browser-local tool</p>
+  <h2>Turn a problem into a testable draft</h2>
+  <p>This rule-based tool uses your own words to assemble a candidate and first test. It runs in this browser without sending your brief anywhere or using an AI model. Its proposed direction is unverified and does not establish novelty, feasibility or safety.</p>
+  <form id="local-draft-form" style="display:grid;gap:12px;max-width:820px">
+    <label>Problem to solve <textarea id="local-problem" rows="4" maxlength="2000" required style="display:block;width:100%;padding:10px;font:inherit" placeholder="What problem are you trying to solve?"></textarea></label>
+    <label>Existing approach or baseline <input id="local-baseline" maxlength="2000" style="display:block;width:100%;padding:10px;font:inherit" placeholder="What would you compare it with? (optional)"></label>
+    <label>Constraints <input id="local-constraints" maxlength="2000" style="display:block;width:100%;padding:10px;font:inherit" placeholder="Budget, materials, power, or other limits (optional)"></label>
+    <label>Measurable outcome <input id="local-metric" maxlength="2000" style="display:block;width:100%;padding:10px;font:inherit" placeholder="What would you measure? (optional)"></label>
+    <div style="display:flex;gap:10px;flex-wrap:wrap"><button type="submit" style="border:0;border-radius:9px;background:#1f654b;color:white;font:inherit;font-weight:800;padding:12px 16px;cursor:pointer">Generate local draft</button><button id="local-example" type="button" style="border:1px solid #1f654b;border-radius:9px;background:white;color:#1f654b;font:inherit;font-weight:800;padding:12px 16px;cursor:pointer">Load synthetic example</button></div>
+  </form>
+  <p id="local-status" role="status" aria-live="polite"></p>
+  <pre id="local-output" hidden style="white-space:pre-wrap;font-size:.9rem" tabindex="0"></pre>
+</section>`;
 
 const trialPanel = `
 <section id="llm-trial" style="margin:42px 0 0;padding:26px;border:1px solid #bcd8c5;border-radius:14px;background:#f0f8f2">
@@ -165,8 +183,9 @@ const html = `<!doctype html>
 </head>
 <body>
 <header><div class="wrap"><p class="eyebrow">Static companion archive</p><h1>Innovator<br>reproducible engineering</h1><p>Versioned research workspaces for bounded invention mechanisms, finite validation models, test gates, technical diagrams and traceable source files.</p></div></header>
-<main class="wrap"><section class="notice"><p><strong>Research boundary.</strong> This static archive is not the full server-rendered Innovator application. It contains no APIs, persistence, authentication or owner secrets. The live trial below uses a token supplied by the tester and calls Hugging Face directly. Each archive item is finite research evidence—not a build release, safety case, certificate, mission result, carbon-removal claim or commercial product.</p></section><section class="grid">${cards}</section>${trialPanel}<section class="schematics"><p class="eyebrow" style="--accent:#8a5f36">NEREID technical schematics</p><h2>Common capsule, fail-closed supervisor and qualification sequence</h2><p>These are system schematics only. They have no dimensions, fabrication tolerances, load ratings, wiring release or approval status.</p><img src="assets/nereid_common_capsule_architecture.png" alt="NEREID common safety capsule and separate mobility kits schematic"><img src="assets/nereid_fail_closed_supervisor.png" alt="NEREID fail-closed mode supervisor schematic"><img src="assets/nereid_qualification_sequence.png" alt="NEREID qualification sequence schematic"></section></main>
+<main class="wrap"><section class="notice"><p><strong>Research boundary.</strong> This static archive is not the full server-rendered Innovator application. The local builder runs in your browser with no AI model or external transmission. The separate live trial uses a token supplied by the tester and calls Hugging Face directly. Each archive item is finite research evidence—not a build release, safety case, certificate, mission result, carbon-removal claim or commercial product.</p></section>${localPanel}<section class="grid">${cards}</section>${trialPanel}<section class="schematics"><p class="eyebrow" style="--accent:#8a5f36">NEREID technical schematics</p><h2>Common capsule, fail-closed supervisor and qualification sequence</h2><p>These are system schematics only. They have no dimensions, fabrication tolerances, load ratings, wiring release or approval status.</p><img src="assets/nereid_common_capsule_architecture.png" alt="NEREID common safety capsule and separate mobility kits schematic"><img src="assets/nereid_fail_closed_supervisor.png" alt="NEREID fail-closed mode supervisor schematic"><img src="assets/nereid_qualification_sequence.png" alt="NEREID qualification sequence schematic"></section></main>
 <footer><div class="wrap">Generated from the public <a href="${repository}" target="_blank" rel="noreferrer">Innovator repository</a>. Review source, assumptions, controls and proof gaps before reusing any result.</div></footer>${trialScript}
+<script type="module" src="local-candidate-ui.mjs"></script>
 </body></html>`;
 
 writeFileSync(resolve(output, "index.html"), html);

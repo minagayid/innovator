@@ -4,6 +4,8 @@ The Innovator repository contains a Vinext application with server-rendered rout
 
 ## Live LLM trial
 
+The companion also includes a **browser-local deterministic draft builder**. It uses the user's problem, optional baseline, constraints, and metric to assemble a proposed direction, open questions, and an initial comparative test. It requires no account or API key and sends no brief to a server. It does not use an AI model or establish novelty, safety, feasibility, or patentability. The builder works while the loaded page remains open even if connectivity is lost; opening the page and its scripts initially requires network access.
+
 The static page includes a **Try Innovator with a Hugging Face model** panel. A tester supplies their own fine-grained Hugging Face token with Inference Providers permission and an invention problem. The page calls `https://router.huggingface.co/v1/chat/completions` directly with `Qwen/Qwen3-4B-Instruct-2507:fastest` and renders a bounded candidate draft.
 
 The tester's token is not embedded in the repository, injected by GitHub Actions, stored in local storage, or sent to Innovator. It remains in the page's in-memory form field and is sent directly to Hugging Face. This bring-your-own-token design is required because GitHub Pages is public static hosting and cannot protect a server secret. Hugging Face account credits, provider availability, rate limits, and browser network policy apply.
