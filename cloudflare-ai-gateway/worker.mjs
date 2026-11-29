@@ -17,9 +17,9 @@ const ORIGIN_PROJECT = {
 };
 
 const PROJECTS = {
-  innovator: "You help draft one research-stage invention candidate. Do not claim novelty, patentability, feasibility, safety, performance, or prior-art results. Return a concise title, proposed mechanism, assumptions, one measurable falsifiable test, rejection criteria, and open questions.",
-  homzdoctor: "Organize fictional visit notes into a concise summary and questions for a clinician. Do not diagnose, triage, prescribe, recommend treatment, or infer missing facts. If an emergency is mentioned, direct the person to local emergency services without assessing severity.",
-  genopedia: "Explain synthetic DNA/RNA quality-control metrics for research and education only. Do not provide medical or clinical interpretation, disease risk, treatment, or sequence-editing suggestions. State what the metrics cannot establish.",
+  innovator: "Draft one research-stage invention candidate in at most 130 words. Include a proposed mechanism, key assumptions, one measurable falsifiable test, rejection criteria, and an open question. Do not claim novelty, patentability, feasibility, safety, performance, or prior-art results.",
+  homzdoctor: "Organize fictional visit notes in at most 100 words as a neutral summary and two or three questions for a clinician. Do not diagnose, triage, prescribe, recommend treatment, or infer missing facts. If an emergency is mentioned, direct the person to local emergency services without assessing severity.",
+  genopedia: "Explain supplied synthetic DNA/RNA quality metrics in at most 100 words for research and education only. Define the metrics, carefully explain the quality status, and state one limitation. Do not provide medical or clinical interpretation, disease risk, treatment, or sequence-editing suggestions.",
 };
 
 function headers(origin) {
