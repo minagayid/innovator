@@ -1,6 +1,6 @@
 const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const MAX_INPUT_CHARS = 1200;
-const MAX_OUTPUT_TOKENS = 160;
+const MAX_OUTPUT_TOKENS = 320;
 const DAILY_LIMIT = 12;
 const DAILY_PROJECT_LIMIT = 4;
 const PER_IP_MINUTE_LIMIT = 3;
