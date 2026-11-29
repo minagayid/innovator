@@ -4,7 +4,7 @@ This isolated Cloudflare Worker connects Innovator, HomzDoctor, and Genopedia to
 
 ## Limits and privacy
 
-- Hard cap: 12 successful inferences per UTC day across all three apps; at most 4 per app and 3 per IP per minute. The small cap protects the account's shared free Workers AI allocation.
+- Hard cap: 12 successful inferences per UTC day across all three apps; at most 8 per app and 3 per IP per minute. The small cap protects the account's shared free Workers AI allocation.
 - Inputs are capped at 1,200 characters and outputs at 320 tokens. No prompt or response is logged by this Worker. Only daily counters and a short-lived keyed HMAC of the connecting IP are stored in a SQLite Durable Object.
 - The browser sends data only after the app's explicit consent checkbox. Never send confidential invention details, patient information, real health notes, raw DNA/RNA sequences, or FASTA headers.
 - HomzDoctor produces organizational research text only. It does not diagnose, triage, prescribe, or provide treatment. Genopedia sends derived quality metrics only. Innovator output is an unverified research proposal, not evidence of novelty, safety, or feasibility.
