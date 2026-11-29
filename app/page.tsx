@@ -395,6 +395,7 @@ export default function Home() {
       <nav className={styles.nav} aria-label="Primary">
         <Link className={`${styles.navLink} ${styles.navLinkActive}`} href="/">Studio</Link>
         <Link className={styles.navLink} href="/research">Research lab</Link>
+        <Link className={styles.navLink} href="/ai-demo">AI API demo</Link>
       </nav>
       <div className={styles.auth} aria-label="Account actions">
         {sessionReady && user
