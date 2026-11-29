@@ -64,35 +64,41 @@ export class DailyBudget {
       return new Response(JSON.stringify({ ok: false, code: "invalid_quota_request" }), { status: 400 });
     }
 
-    // SQLite-backed DO synchronous KV operations are atomic within this turn.
-    const storage = this.ctx.storage.kv;
-    const day = new Date().toISOString().slice(0, 10);
-    const minute = Math.floor(Date.now() / 60000);
-    const stored = storage.get("daily");
-    const daily = stored?.day === day ? stored : { day, total: 0, projects: {} };
-    const minuteKey = "ips:" + minute;
-    const perIp = storage.get(minuteKey) || {};
+    return this.ctx.blockConcurrencyWhile(async () => {
+      try {
+        const day = new Date().toISOString().slice(0, 10);
+        const minute = Math.floor(Date.now() / 60000);
+        const stored = await this.ctx.storage.get("daily");
+        const daily = stored?.day === day ? stored : { day, total: 0, projects: {} };
+        const minuteKey = "ips:" + minute;
+        const perIp = await this.ctx.storage.get(minuteKey) || {};
 
-    if (daily.total >= DAILY_LIMIT) {
-      return new Response(JSON.stringify({ ok: false, code: "daily_limit" }), { status: 429 });
-    }
-    if ((daily.projects[project] || 0) >= DAILY_PROJECT_LIMIT) {
-      return new Response(JSON.stringify({ ok: false, code: "project_daily_limit" }), { status: 429 });
-    }
-    if ((perIp[ipHash] || 0) >= PER_IP_MINUTE_LIMIT) {
-      return new Response(JSON.stringify({ ok: false, code: "rate_limit" }), { status: 429 });
-    }
+        if (daily.total >= DAILY_LIMIT) {
+          return new Response(JSON.stringify({ ok: false, code: "daily_limit" }), { status: 429 });
+        }
+        if ((daily.projects[project] || 0) >= DAILY_PROJECT_LIMIT) {
+          return new Response(JSON.stringify({ ok: false, code: "project_daily_limit" }), { status: 429 });
+        }
+        if ((perIp[ipHash] || 0) >= PER_IP_MINUTE_LIMIT) {
+          return new Response(JSON.stringify({ ok: false, code: "rate_limit" }), { status: 429 });
+        }
 
-    daily.total += 1;
-    daily.projects[project] = (daily.projects[project] || 0) + 1;
-    perIp[ipHash] = (perIp[ipHash] || 0) + 1;
-    storage.put("daily", daily);
-    storage.put(minuteKey, perIp);
-    for (const key of storage.list({ prefix: "ips:" }).keys()) {
-      if (Number(key.slice(4)) < minute) storage.delete(key);
-    }
-    return new Response(JSON.stringify({ ok: true, remaining: DAILY_LIMIT - daily.total }), {
-      headers: { "Content-Type": "application/json" },
+        daily.total += 1;
+        daily.projects[project] = (daily.projects[project] || 0) + 1;
+        perIp[ipHash] = (perIp[ipHash] || 0) + 1;
+        await Promise.all([
+          this.ctx.storage.put("daily", daily),
+          this.ctx.storage.put(minuteKey, perIp),
+        ]);
+        const ipBuckets = await this.ctx.storage.list({ prefix: "ips:" });
+        const expired = [...ipBuckets.keys()].filter((key) => Number(key.slice(4)) < minute);
+        if (expired.length) await this.ctx.storage.delete(expired);
+        return new Response(JSON.stringify({ ok: true, remaining: DAILY_LIMIT - daily.total }), {
+          headers: { "Content-Type": "application/json" },
+        });
+      } catch {
+        return new Response(JSON.stringify({ ok: false, code: "quota_storage_unavailable" }), { status: 503 });
+      }
     });
   }
 }
@@ -144,7 +150,7 @@ export default {
     try {
       ipHash = await hashIp(request.headers.get("CF-Connecting-IP") || "unknown", env.IP_HASH_SALT);
     } catch {
-      return json({ error: "quota_unavailable", stage: "ip_hash", message: "The demo is temporarily unavailable because its safety quota could not be checked." }, 503, origin);
+      return json({ error: "quota_unavailable", stage: "ip_hash", message: "The safety quota check failed at stage ip_hash; the model was not run." }, 503, origin);
     }
     let quotaResponse;
     try {
@@ -154,11 +160,12 @@ export default {
         body: JSON.stringify({ project: body.project, ipHash }),
       });
     } catch {
-      return json({ error: "quota_unavailable", stage: "durable_object", message: "The demo is temporarily unavailable because its safety quota could not be checked." }, 503, origin);
+      return json({ error: "quota_unavailable", stage: "durable_object", message: "The safety quota check failed at stage durable_object; the model was not run." }, 503, origin);
     }
     if (!quotaResponse.ok) {
       const quota = await quotaResponse.json();
-      return json({ error: quota.code || "quota_exceeded", message: "The free demo quota is temporarily exhausted. Try again later." }, 429, origin);
+      const status = quotaResponse.status === 429 ? 429 : 503;
+      return json({ error: quota.code || "quota_exceeded", message: status === 429 ? "The free demo quota is temporarily exhausted. Try again later." : "The safety quota could not be checked; the AI request was not run." }, status, origin);
     }
 
     try {
