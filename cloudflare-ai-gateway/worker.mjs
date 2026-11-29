@@ -110,7 +110,7 @@ export default {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: headers(origin) });
     if (request.method === "GET" && url.pathname === "/health") {
-      return json({ status: "ok", provider: "Cloudflare Workers AI", model: MODEL, limits: { totalDaily: DAILY_LIMIT, perProjectDaily: DAILY_PROJECT_LIMIT, perIpPerMinute: PER_IP_MINUTE_LIMIT } }, 200, origin);
+      return json({ status: "ok", provider: "Cloudflare Workers AI", model: MODEL, quotaReady: Boolean(env.DAILY_BUDGET), privacyKeyReady: typeof env.IP_HASH_SALT === "string" && env.IP_HASH_SALT.length >= 32, limits: { totalDaily: DAILY_LIMIT, perProjectDaily: DAILY_PROJECT_LIMIT, perIpPerMinute: PER_IP_MINUTE_LIMIT } }, 200, origin);
     }
     if (request.method === "GET" && url.pathname === "/v1/models") {
       return json({ object: "list", data: [{ id: MODEL, object: "model", owned_by: "cloudflare" }] }, 200, origin);
@@ -140,15 +140,21 @@ export default {
     if (input.length > MAX_INPUT_CHARS) return json({ error: "input_too_long", max_chars: MAX_INPUT_CHARS }, 413, origin);
 
     const budget = env.DAILY_BUDGET.get(env.DAILY_BUDGET.idFromName("account-daily-budget"));
+    let ipHash;
+    try {
+      ipHash = await hashIp(request.headers.get("CF-Connecting-IP") || "unknown", env.IP_HASH_SALT);
+    } catch {
+      return json({ error: "quota_unavailable", stage: "ip_hash", message: "The demo is temporarily unavailable because its safety quota could not be checked." }, 503, origin);
+    }
     let quotaResponse;
     try {
       quotaResponse = await budget.fetch("https://budget.internal/consume", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project: body.project, ipHash: await hashIp(request.headers.get("CF-Connecting-IP") || "unknown", env.IP_HASH_SALT) }),
+        body: JSON.stringify({ project: body.project, ipHash }),
       });
     } catch {
-      return json({ error: "quota_unavailable", message: "The demo is temporarily unavailable because its safety quota could not be checked." }, 503, origin);
+      return json({ error: "quota_unavailable", stage: "durable_object", message: "The demo is temporarily unavailable because its safety quota could not be checked." }, 503, origin);
     }
     if (!quotaResponse.ok) {
       const quota = await quotaResponse.json();
