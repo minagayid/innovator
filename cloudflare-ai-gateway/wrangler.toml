@@ -1,6 +1,6 @@
 name = "project-ai-gateway"
 main = "worker.mjs"
-compatibility_date = "2026-11-30"
+compatibility_date = "2026-11-29"
 workers_dev = true
 
 [ai]
