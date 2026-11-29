@@ -53,7 +53,7 @@ export default function InnovatorAiDemoPage() {
         </form>
         {error && <p className="error" role="alert">{error}</p>}
         {output && <section className="panel output" aria-live="polite"><h2>Model output · unverified proposal</h2><pre className="rawResult">{output}</pre></section>}
-        <p className="formFootnote">Free demo limit: 4 requests per project per UTC day, 12 total per day, and 3 per IP per minute. Do not rely on this output as evidence of novelty, safety, feasibility, or patentability.</p>
+        <p className="formFootnote">Free demo limit: 8 requests per project per UTC day, 12 total per day, and 3 per IP per minute. Do not rely on this output as evidence of novelty, safety, feasibility, or patentability.</p>
       </section>
       <footer className="footer"><span>Innovator · Evidence-first invention generation</span><strong>Keep the claim smaller than the evidence.</strong></footer>
     </main>
