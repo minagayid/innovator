@@ -1,0 +1,182 @@
+const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+const MAX_INPUT_CHARS = 1200;
+const MAX_OUTPUT_TOKENS = 160;
+const DAILY_LIMIT = 12;
+const DAILY_PROJECT_LIMIT = 4;
+const PER_IP_MINUTE_LIMIT = 3;
+
+const ALLOWED_ORIGINS = new Set([
+  "https://innovator-proxy.vercel.app",
+  "https://homzdoctor.vercel.app",
+  "https://genopedia-azure.vercel.app",
+]);
+const ORIGIN_PROJECT = {
+  "https://innovator-proxy.vercel.app": "innovator",
+  "https://homzdoctor.vercel.app": "homzdoctor",
+  "https://genopedia-azure.vercel.app": "genopedia",
+};
+
+const PROJECTS = {
+  innovator: "You help draft one research-stage invention candidate. Do not claim novelty, patentability, feasibility, safety, performance, or prior-art results. Return a concise title, proposed mechanism, assumptions, one measurable falsifiable test, rejection criteria, and open questions.",
+  homzdoctor: "Organize fictional visit notes into a concise summary and questions for a clinician. Do not diagnose, triage, prescribe, recommend treatment, or infer missing facts. If an emergency is mentioned, direct the person to local emergency services without assessing severity.",
+  genopedia: "Explain synthetic DNA/RNA quality-control metrics for research and education only. Do not provide medical or clinical interpretation, disease risk, treatment, or sequence-editing suggestions. State what the metrics cannot establish.",
+};
+
+function headers(origin) {
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Max-Age": "600",
+    "Cache-Control": "no-store",
+    "Content-Type": "application/json; charset=utf-8",
+    Vary: "Origin",
+  };
+}
+
+function json(data, status, origin) {
+  return new Response(JSON.stringify(data), { status, headers: headers(origin) });
+}
+
+async function hashIp(value, secret) {
+  if (typeof secret !== "string" || secret.length < 32) throw new Error("IP_HASH_SALT is unavailable");
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.sign("HMAC", key, bytes);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export class DailyBudget {
+  constructor(ctx) {
+    this.ctx = ctx;
+  }
+
+  async fetch(request) {
+    let payload;
+    try {
+      payload = await request.json();
+    } catch {
+      return new Response(JSON.stringify({ ok: false, code: "invalid_quota_request" }), { status: 400 });
+    }
+    const project = payload?.project;
+    const ipHash = payload?.ipHash;
+    if (!Object.hasOwn(PROJECTS, project) || typeof ipHash !== "string" || !/^[a-f0-9]{64}$/.test(ipHash)) {
+      return new Response(JSON.stringify({ ok: false, code: "invalid_quota_request" }), { status: 400 });
+    }
+
+    // SQLite-backed DO synchronous KV operations are atomic within this turn.
+    const storage = this.ctx.storage.kv;
+    const day = new Date().toISOString().slice(0, 10);
+    const minute = Math.floor(Date.now() / 60000);
+    const stored = storage.get("daily");
+    const daily = stored?.day === day ? stored : { day, total: 0, projects: {} };
+    const minuteKey = "ips:" + minute;
+    const perIp = storage.get(minuteKey) || {};
+
+    if (daily.total >= DAILY_LIMIT) {
+      return new Response(JSON.stringify({ ok: false, code: "daily_limit" }), { status: 429 });
+    }
+    if ((daily.projects[project] || 0) >= DAILY_PROJECT_LIMIT) {
+      return new Response(JSON.stringify({ ok: false, code: "project_daily_limit" }), { status: 429 });
+    }
+    if ((perIp[ipHash] || 0) >= PER_IP_MINUTE_LIMIT) {
+      return new Response(JSON.stringify({ ok: false, code: "rate_limit" }), { status: 429 });
+    }
+
+    daily.total += 1;
+    daily.projects[project] = (daily.projects[project] || 0) + 1;
+    perIp[ipHash] = (perIp[ipHash] || 0) + 1;
+    storage.put("daily", daily);
+    storage.put(minuteKey, perIp);
+    for (const key of storage.list({ prefix: "ips:" }).keys()) {
+      if (Number(key.slice(4)) < minute) storage.delete(key);
+    }
+    return new Response(JSON.stringify({ ok: true, remaining: DAILY_LIMIT - daily.total }), {
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    const origin = request.headers.get("Origin");
+    if (!origin || !ALLOWED_ORIGINS.has(origin)) {
+      return new Response(JSON.stringify({ error: "origin_not_allowed" }), {
+        status: 403,
+        headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+      });
+    }
+
+    const url = new URL(request.url);
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: headers(origin) });
+    if (request.method === "GET" && url.pathname === "/health") {
+      return json({ status: "ok", provider: "Cloudflare Workers AI", model: MODEL, limits: { totalDaily: DAILY_LIMIT, perProjectDaily: DAILY_PROJECT_LIMIT, perIpPerMinute: PER_IP_MINUTE_LIMIT } }, 200, origin);
+    }
+    if (request.method === "GET" && url.pathname === "/v1/models") {
+      return json({ object: "list", data: [{ id: MODEL, object: "model", owned_by: "cloudflare" }] }, 200, origin);
+    }
+    if (request.method !== "POST" || url.pathname !== "/v1/chat/completions") {
+      return json({ error: "not_found" }, 404, origin);
+    }
+    if (!request.headers.get("Content-Type")?.toLowerCase().includes("application/json")) {
+      return json({ error: "json_required" }, 415, origin);
+    }
+    const declaredLength = Number(request.headers.get("Content-Length") || 0);
+    if (declaredLength > 10000) return json({ error: "request_too_large" }, 413, origin);
+
+    let body;
+    try {
+      const text = await request.text();
+      if (text.length > 10000) return json({ error: "request_too_large" }, 413, origin);
+      body = JSON.parse(text);
+    } catch {
+      return json({ error: "invalid_json" }, 400, origin);
+    }
+    if (body?.consent !== true) return json({ error: "explicit_consent_required" }, 400, origin);
+    if (!Object.hasOwn(PROJECTS, body?.project)) return json({ error: "invalid_project" }, 400, origin);
+    if (ORIGIN_PROJECT[origin] !== body.project) return json({ error: "project_origin_mismatch" }, 403, origin);
+    if (typeof body?.input !== "string" || !body.input.trim()) return json({ error: "input_required" }, 400, origin);
+    const input = body.input.trim();
+    if (input.length > MAX_INPUT_CHARS) return json({ error: "input_too_long", max_chars: MAX_INPUT_CHARS }, 413, origin);
+
+    const budget = env.DAILY_BUDGET.get(env.DAILY_BUDGET.idFromName("account-daily-budget"));
+    let quotaResponse;
+    try {
+      quotaResponse = await budget.fetch("https://budget.internal/consume", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project: body.project, ipHash: await hashIp(request.headers.get("CF-Connecting-IP") || "unknown", env.IP_HASH_SALT) }),
+      });
+    } catch {
+      return json({ error: "quota_unavailable", message: "The demo is temporarily unavailable because its safety quota could not be checked." }, 503, origin);
+    }
+    if (!quotaResponse.ok) {
+      const quota = await quotaResponse.json();
+      return json({ error: quota.code || "quota_exceeded", message: "The free demo quota is temporarily exhausted. Try again later." }, 429, origin);
+    }
+
+    try {
+      const result = await env.AI.run(MODEL, {
+        messages: [
+          { role: "system", content: PROJECTS[body.project] },
+          { role: "user", content: input },
+        ],
+        max_tokens: MAX_OUTPUT_TOKENS,
+        temperature: 0.2,
+      });
+      const choice = result?.choices?.[0];
+      const text = typeof choice?.message?.content === "string" ? choice.message.content : result?.response;
+      if (typeof text !== "string" || !text.trim()) return json({ error: "model_empty_response" }, 502, origin);
+      return json({
+        id: result?.id || "chatcmpl-" + crypto.randomUUID(),
+        object: "chat.completion",
+        created: result?.created || Math.floor(Date.now() / 1000),
+        model: MODEL,
+        choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: choice?.finish_reason || "stop" }],
+        usage: result?.usage || null,
+      }, 200, origin);
+    } catch {
+      return json({ error: "inference_unavailable", message: "Cloudflare Workers AI did not complete this request." }, 502, origin);
+    }
+  },
+};
