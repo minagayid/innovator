@@ -1,0 +1,61 @@
+"use client";
+
+import Link from "next/link";
+import { FormEvent, useState } from "react";
+
+const GATEWAY = "https://project-ai-gateway.minagayid.workers.dev/v1/chat/completions";
+
+export default function InnovatorAiDemoPage() {
+  const [input, setInput] = useState("Design a low-cost passive way to keep a small medicine cooler within a safe temperature range during a 6-hour power outage. Assume no battery and a hot climate.");
+  const [consent, setConsent] = useState(false);
+  const [output, setOutput] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function generate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setOutput("");
+    if (!consent) { setError("Choose the consent box before sending the brief."); return; }
+    if (!input.trim() || input.trim().length > 1200) { setError("Enter a problem between 1 and 1,200 characters."); return; }
+    setLoading(true);
+    try {
+      const response = await fetch(GATEWAY, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project: "innovator", consent: true, input: input.trim() }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message || payload.error || "The AI request failed.");
+      const text = payload.choices?.[0]?.message?.content;
+      if (typeof text !== "string" || !text.trim()) throw new Error("The model returned an empty response.");
+      setOutput(text);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not reach the AI gateway.");
+    } finally { setLoading(false); }
+  }
+
+  return (
+    <main className="shell">
+      <header className="header">
+        <Link className="brand" href="/" aria-label="Innovator home"><span className="brandMark">IN</span><span>INNOVATOR<small>EVIDENCE-FIRST INVENTION STUDIO</small></span></Link>
+        <nav className="nav" aria-label="Primary"><Link className="navLink" href="/">Studio</Link><Link className="navLink" href="/research">Research lab</Link><Link className="navLink navLinkActive" href="/ai-demo">AI API demo</Link></nav>
+      </header>
+      <section className="main panel">
+        <p className="kicker">Live Cloudflare Workers AI connection</p>
+        <h1>Test an invention research prompt</h1>
+        <p>This bounded demo returns one proposed mechanism, assumptions, a falsifiable first test, rejection criteria, and open questions. Every result is unverified research text.</p>
+        <form className="form" onSubmit={generate}>
+          <label htmlFor="ai-problem">Problem to explore</label>
+          <textarea id="ai-problem" value={input} onChange={(event) => setInput(event.target.value)} maxLength={1200} rows={6} />
+          <label><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /> I agree to send this text to Cloudflare Workers AI for this request. I will not include trade secrets, confidential invention details, or personal data.</label>
+          <button className="primary" type="submit" disabled={!consent || loading || !input.trim()}>{loading ? "Generating…" : "Generate a research candidate"}</button>
+        </form>
+        {error && <p className="error" role="alert">{error}</p>}
+        {output && <section className="panel output" aria-live="polite"><h2>Model output · unverified proposal</h2><pre className="rawResult">{output}</pre></section>}
+        <p className="formFootnote">Free demo limit: 4 requests per project per UTC day, 12 total per day, and 3 per IP per minute. Do not rely on this output as evidence of novelty, safety, feasibility, or patentability.</p>
+      </section>
+      <footer className="footer"><span>Innovator · Evidence-first invention generation</span><strong>Keep the claim smaller than the evidence.</strong></footer>
+    </main>
+  );
+}
