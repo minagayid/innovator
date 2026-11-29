@@ -2,7 +2,7 @@ const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const MAX_INPUT_CHARS = 1200;
 const MAX_OUTPUT_TOKENS = 320;
 const DAILY_LIMIT = 12;
-const DAILY_PROJECT_LIMIT = 4;
+const DAILY_PROJECT_LIMIT = 8;
 const PER_IP_MINUTE_LIMIT = 3;
 
 const ALLOWED_ORIGINS = new Set([
