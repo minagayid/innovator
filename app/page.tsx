@@ -226,9 +226,9 @@ export default function Home() {
     }
     setLoading(true);
     try {
-      const prefix = `Category: ${nextDraft.category || "unspecified"}\\nNotes: `;
-      const format = "\\nReturn concise JSON only with title, abstract, problem, solution, technicalField, noveltyHypothesis, components, keywords, missingQuestions, and publicSummary. Do not claim novelty, safety, feasibility, performance, or patentability.";
-      const truncationNote = "\\n[Brief shortened to fit the free AI request limit.]";
+      const prefix = `Category: ${nextDraft.category || "unspecified"}\nNotes: `;
+      const format = "\nReturn concise JSON only with title, abstract, problem, solution, technicalField, noveltyHypothesis, components, keywords, missingQuestions, and publicSummary. Do not claim novelty, safety, feasibility, performance, or patentability.";
+      const truncationNote = "\n[Brief shortened to fit the free AI request limit.]";
       const noteBudget = Math.max(0, MAX_FREE_AI_INPUT - prefix.length - format.length);
       const truncated = notes.length > noteBudget;
       const availableNotes = Math.max(0, noteBudget - (truncated ? truncationNote.length : 0));
@@ -258,7 +258,11 @@ export default function Home() {
         throw new Error("Cloudflare Workers AI returned an empty response. Try again later.");
       }
 
-      const normalizedText = modelText.trim().replace(/^\`\`\`(?:json)?\\s*/i, "").replace(/\\s*\`\`\`$/, "");
+      let normalizedText = modelText.trim();
+      if (normalizedText.startsWith("```json")) normalizedText = normalizedText.slice(7);
+      else if (normalizedText.startsWith("```")) normalizedText = normalizedText.slice(3);
+      if (normalizedText.endsWith("```")) normalizedText = normalizedText.slice(0, -3);
+      normalizedText = normalizedText.trim();
       const structured = parseStructuredDisclosure(normalizedText);
       const output = normalizedText.slice(0, 1000);
       const candidate: unknown = structured
