@@ -39,8 +39,8 @@ export default function InnovatorAiDemoPage() {
   return (
     <main className={styles.shell}>
       <header className={styles.header}>
-        <Link className={styles.brand} href="/" aria-label="Innovator home"><span className="brandMark">IN</span><span>INNOVATOR<small>EVIDENCE-FIRST INVENTION STUDIO</small></span></Link>
-        <nav className={styles.nav} aria-label="Primary"><Link className={styles.navLink} href="/">Studio</Link><Link className="navLink" href="/research">Research lab</Link><Link className={`${styles.navLink} ${styles.navLinkActive}`} href="/ai-demo">AI API demo</Link></nav>
+        <Link className={styles.brand} href="/" aria-label="Innovator home"><span className={styles.brandMark}>IN</span><span>INNOVATOR<small>EVIDENCE-FIRST INVENTION STUDIO</small></span></Link>
+        <nav className={styles.nav} aria-label="Primary"><Link className={styles.navLink} href="/">Studio</Link><Link className={styles.navLink} href="/research">Research lab</Link><Link className={`${styles.navLink} ${styles.navLinkActive}`} href="/ai-demo">AI API demo</Link></nav>
       </header>
       <section className={`${styles.main} ${styles.panel}`}>
         <div className={styles.panelHeader}>
