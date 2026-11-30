@@ -471,7 +471,7 @@ export default function Home() {
                 <button className={styles.primary} type="submit" disabled={loading}>{loading ? "Generating candidate…" : "Generate invention candidate"}</button>
                 <button className={styles.quiet} type="button" onClick={clearDraft}>Clear unsaved work</button>
               </div>
-              <p className={styles.formFootnote}>Your unfinished brief stays in this browser session. Generating sends it to the configured provider; if the free router cannot return a valid draft, Cloudflare Workers AI is the fallback. Sign in to save a private workspace.</p>
+              <p className={styles.formFootnote}>Your unfinished brief stays in this browser session. Generating sends it to an AI provider; Cloudflare Workers AI is used when no provider is configured or a free router cannot return a valid draft. Sign in to save a private workspace.</p>
             </form>
           </section>
 
