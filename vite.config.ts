@@ -10,6 +10,12 @@ const { d1, r2 } = hostingConfig;
 
 // macOS Seatbelt blocks FSEvents, so Codex previews need polling for HMR.
 const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";
+const vercelAllowedHosts = [
+  process.env.VERCEL_URL,
+  process.env.VERCEL_BRANCH_URL,
+  process.env.VERCEL_PROJECT_PRODUCTION_URL,
+  "innovator-proxy.vercel.app",
+].filter((host): host is string => Boolean(host));
 
 const localBindingConfig = {
   main: "./worker/index.ts",
@@ -50,7 +56,12 @@ export default defineConfig(async () => {
       : undefined,
     preview: {
       host: "0.0.0.0",
-      allowedHosts: [".manus.computer", ".manus.space", "localhost"],
+      allowedHosts: [
+        ".manus.computer",
+        ".manus.space",
+        "localhost",
+        ...vercelAllowedHosts,
+      ],
     },
     plugins: [
       vinext(),
