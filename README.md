@@ -80,6 +80,12 @@ The `test` script runs a production build before its rendered-HTML test. The reu
 
 The Docker image follows Cloud Run's `PORT` contract, exposes `/healthz`, uses Google OAuth for sign-in, and excludes the preserved invention archive and demo assets from the build context. Use the reproducible [`deploy/google-cloud/deploy-cloud-run.sh`](deploy/google-cloud/deploy-cloud-run.sh) script and its [`deploy/google-cloud/README.md`](deploy/google-cloud/README.md) requirements. The critical storage boundary remains: local D1/R2 emulation is not durable storage on Cloud Run.
 
+## Vercel application deployment
+
+The full application is deployed to [Innovator](https://innovator-proxy.vercel.app/), with the model-backed demo at [`/ai-demo`](https://innovator-proxy.vercel.app/ai-demo). The Vercel project is connected to this repository and builds from its production branch using the root `Dockerfile.vercel`, which starts the Workerd-compatible application and exposes `/healthz`.
+
+The optional AI demo sends bounded, explicitly opted-in requests through the existing Cloudflare Workers AI gateway. It is an early research demonstration; provider quotas, evidence limits, and research disclaimers apply.
+
 ## Static companion and deployment boundary
 
 The main application includes server-rendered routes and API behavior, which GitHub Pages cannot execute. The repository therefore provides a separate static research companion rather than pretending the full application is a static deploy.
