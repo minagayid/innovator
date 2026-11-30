@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { FormEvent, useState } from "react";
+import styles from "../page.module.css";
 
 const GATEWAY = "https://project-ai-gateway.minagayid.workers.dev/v1/chat/completions";
 
@@ -36,26 +37,33 @@ export default function InnovatorAiDemoPage() {
   }
 
   return (
-    <main className="shell">
-      <header className="header">
-        <Link className="brand" href="/" aria-label="Innovator home"><span className="brandMark">IN</span><span>INNOVATOR<small>EVIDENCE-FIRST INVENTION STUDIO</small></span></Link>
-        <nav className="nav" aria-label="Primary"><Link className="navLink" href="/">Studio</Link><Link className="navLink" href="/research">Research lab</Link><Link className="navLink navLinkActive" href="/ai-demo">AI API demo</Link></nav>
+    <main className={styles.shell}>
+      <header className={styles.header}>
+        <Link className={styles.brand} href="/" aria-label="Innovator home"><span className="brandMark">IN</span><span>INNOVATOR<small>EVIDENCE-FIRST INVENTION STUDIO</small></span></Link>
+        <nav className={styles.nav} aria-label="Primary"><Link className={styles.navLink} href="/">Studio</Link><Link className="navLink" href="/research">Research lab</Link><Link className={`${styles.navLink} ${styles.navLinkActive}`} href="/ai-demo">AI API demo</Link></nav>
       </header>
-      <section className="main panel">
-        <p className="kicker">Live Cloudflare Workers AI connection</p>
-        <h1>Test an invention research prompt</h1>
-        <p>This bounded demo returns one proposed mechanism, assumptions, a falsifiable first test, rejection criteria, and open questions. Every result is unverified research text.</p>
-        <form className="form" onSubmit={generate}>
-          <label htmlFor="ai-problem">Problem to explore</label>
-          <textarea id="ai-problem" value={input} onChange={(event) => setInput(event.target.value)} maxLength={1200} rows={6} />
-          <label><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /> I agree to send this text to Cloudflare Workers AI for this request. I will not include trade secrets, confidential invention details, or personal data.</label>
-          <button className="primary" type="submit" disabled={!consent || loading || !input.trim()}>{loading ? "Generating…" : "Generate a research candidate"}</button>
+      <section className={`${styles.main} ${styles.panel}`}>
+        <div className={styles.panelHeader}>
+          <div>
+            <p className={styles.kicker}>Live Cloudflare Workers AI connection</p>
+            <h2>Test an invention research prompt</h2>
+            <p>This bounded demo returns one proposed mechanism, assumptions, a falsifiable first test, rejection criteria, and open questions. Every result is unverified research text.</p>
+          </div>
+          <span className={styles.step}>API</span>
+        </div>
+        <form className={styles.form} onSubmit={generate}>
+          <div className={styles.field}>
+            <label className={styles.fieldLabel} htmlFor="ai-problem">Problem to explore <span>{input.length}/1200</span></label>
+            <textarea id="ai-problem" value={input} onChange={(event) => setInput(event.target.value)} maxLength={1200} rows={6} />
+          </div>
+          <label className={styles.consentRow}><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /> <span>I agree to send this text to Cloudflare Workers AI for this request. I will not include trade secrets, confidential invention details, or personal data.</span></label>
+          <button className={styles.primary} type="submit" disabled={!consent || loading || !input.trim()}>{loading ? "Generating…" : "Generate a research candidate"}</button>
         </form>
-        {error && <p className="error" role="alert">{error}</p>}
-        {output && <section className="panel output" aria-live="polite"><h2>Model output · unverified proposal</h2><pre className="rawResult">{output}</pre></section>}
-        <p className="formFootnote">Free demo limit: 8 requests per project per UTC day, 12 total per day, and 3 per IP per minute. Do not rely on this output as evidence of novelty, safety, feasibility, or patentability.</p>
+        {error && <p className={styles.error} role="alert">{error}</p>}
+        {output && <section className={`${styles.panel} ${styles.output}`} aria-live="polite"><h2>Model output · unverified proposal</h2><pre className={styles.rawResult}>{output}</pre></section>}
+        <p className={styles.formFootnote}>Free demo limit: 8 requests per project per UTC day, 12 total per day, and 3 per IP per minute. Do not rely on this output as evidence of novelty, safety, feasibility, or patentability.</p>
       </section>
-      <footer className="footer"><span>Innovator · Evidence-first invention generation</span><strong>Keep the claim smaller than the evidence.</strong></footer>
+      <footer className={styles.footer}><span>Innovator · Evidence-first invention generation</span><strong>Keep the claim smaller than the evidence.</strong></footer>
     </main>
   );
 }
