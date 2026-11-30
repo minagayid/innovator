@@ -20,9 +20,9 @@ function providerFetch(url: string, init: RequestInit, timeoutMs = PROVIDER_TIME
 
 async function callCloudflareFreeProvider(notes: string, category: string): Promise<NextResponse> {
   const fallback = buildFallbackDisclosure(notes, category);
-  const prefix = `Category: ${category || "unspecified"}\\nNotes: `;
-  const format = '\\nReturn concise JSON only with title, abstract, problem, solution, technicalField, noveltyHypothesis, components, keywords, missingQuestions, and publicSummary. Do not claim novelty, safety, feasibility, or patentability.';
-  const truncationNote = "\\n[Brief shortened to fit the free AI request limit.]";
+  const prefix = `Category: ${category || "unspecified"}\nNotes: `;
+  const format = '\nReturn concise JSON only with title, abstract, problem, solution, technicalField, noveltyHypothesis, components, keywords, missingQuestions, and publicSummary. Do not claim novelty, safety, feasibility, or patentability.';
+  const truncationNote = "\n[Brief shortened to fit the free AI request limit.]";
   let available = Math.max(0, 1200 - prefix.length - format.length);
   const truncated = notes.length > available;
   if (truncated) available = Math.max(0, available - truncationNote.length);
