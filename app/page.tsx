@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { CSSProperties, FormEvent, useEffect, useMemo, useState } from "react";
-import type { StructuredDisclosure } from "./api/disclosure/input";
+import { parseStructuredDisclosure, type StructuredDisclosure } from "./api/disclosure/input";
 import { buildInventionMediaPrompts } from "./media-prompts";
 import { buildPatentscopeQuery, buildPatentscopeUrl } from "./patentscope";
 import type { RoleName } from "./ai/roles";
@@ -26,6 +26,9 @@ const STAGES: Array<{ id: StageId; number: string; title: string; hint: string }
 ];
 
 const EMPTY_DRAFT: Draft = { problem: "", targetUsers: "", existingApproaches: "", constraints: "", successCriteria: "", category: "Climate and energy", disclosure: null };
+const CLOUDFLARE_GATEWAY_URL = "https://project-ai-gateway.minagayid.workers.dev/v1/chat/completions";
+const CLOUDFLARE_GATEWAY_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+const MAX_FREE_AI_INPUT = 1200;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -223,19 +226,72 @@ export default function Home() {
     }
     setLoading(true);
     try {
-      const response = await fetch("/api/disclosure", {
+      const prefix = `Category: ${nextDraft.category || "unspecified"}\\nNotes: `;
+      const format = "\\nReturn concise JSON only with title, abstract, problem, solution, technicalField, noveltyHypothesis, components, keywords, missingQuestions, and publicSummary. Do not claim novelty, safety, feasibility, performance, or patentability.";
+      const truncationNote = "\\n[Brief shortened to fit the free AI request limit.]";
+      const noteBudget = Math.max(0, MAX_FREE_AI_INPUT - prefix.length - format.length);
+      const truncated = notes.length > noteBudget;
+      const availableNotes = Math.max(0, noteBudget - (truncated ? truncationNote.length : 0));
+      const input = `${prefix}${notes.slice(0, availableNotes)}${truncated ? truncationNote : ""}${format}`;
+
+      const response = await fetch(CLOUDFLARE_GATEWAY_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ notes, category: nextDraft.category }),
+        body: JSON.stringify({ project: "innovator", consent: true, input }),
+        signal: AbortSignal.timeout(55_000),
       });
-      const payload: unknown = await response.json();
-      if (!response.ok || !isStructuredDisclosure(payload)) {
-        throw new Error(isRecord(payload) && typeof payload.error === "string" ? payload.error : "The invention draft could not be generated.");
+      const payload = await response.json() as {
+        error?: unknown;
+        message?: unknown;
+        choices?: Array<{ message?: { content?: unknown } }>;
+      };
+      if (!response.ok) {
+        const providerMessage = typeof payload.error === "string"
+          ? payload.error
+          : isRecord(payload.error) && typeof payload.error.message === "string"
+            ? payload.error.message
+            : typeof payload.message === "string" ? payload.message : "The free AI request failed.";
+        throw new Error(providerMessage);
       }
-      setDraft((current) => ({ ...current, disclosure: payload }));
+      const modelText = payload.choices?.[0]?.message?.content;
+      if (typeof modelText !== "string" || !modelText.trim()) {
+        throw new Error("Cloudflare Workers AI returned an empty response. Try again later.");
+      }
+
+      const normalizedText = modelText.trim().replace(/^\`\`\`(?:json)?\\s*/i, "").replace(/\\s*\`\`\`$/, "");
+      const structured = parseStructuredDisclosure(normalizedText);
+      const output = normalizedText.slice(0, 1000);
+      const candidate: unknown = structured
+        ? {
+            ...structured,
+            mode: "cloudflare-free-live",
+            provenance: { kind: "model-assisted-draft", provider: "Cloudflare Workers AI", model: CLOUDFLARE_GATEWAY_MODEL },
+          }
+        : {
+            title: "AI-assisted invention candidate",
+            abstract: truncated
+              ? `Cloudflare Workers AI returned an unverified draft from the first ${availableNotes} characters of the brief.`
+              : "Cloudflare Workers AI returned an unverified candidate draft.",
+            problem: notes.slice(0, 1000),
+            solution: output,
+            technicalField: nextDraft.category || "Unspecified",
+            noveltyHypothesis: "Unassessed. This output does not establish novelty or patentability.",
+            components: [],
+            keywords: [],
+            missingQuestions: [
+              "Which assumptions should be tested before further development?",
+              "What baseline and measurement would distinguish this candidate from the current approach?",
+              "What result would make you stop or reframe the idea?",
+            ],
+            publicSummary: output,
+            mode: "cloudflare-free-live",
+            provenance: { kind: "model-assisted-draft", provider: "Cloudflare Workers AI", model: CLOUDFLARE_GATEWAY_MODEL },
+          };
+      if (!isStructuredDisclosure(candidate)) throw new Error("The AI response could not be formatted as an invention candidate.");
+
+      setDraft((current) => ({ ...current, disclosure: candidate }));
       setActiveStage("frame");
-      if (payload.mode === "demo-fallback") setMessage("No model output was returned. This is only a local scaffold; check the AI API connection before relying on generated content.");
-      else setMessage("Candidate drafted. Treat every mechanism and target as a proposal until tested.");
+      setMessage("Candidate drafted by Cloudflare Workers AI. Treat every mechanism and target as a proposal until tested.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The invention draft could not be generated.");
     } finally {
