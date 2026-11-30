@@ -224,7 +224,7 @@ export async function POST(request: NextRequest) {
   const hasGemini = Boolean(process.env.GEMINI_API_KEY);
   const hasHuggingFace = Boolean(process.env.HF_TOKEN);
   const hasOpenAI = Boolean(process.env.OPENAI_API_KEY);
-  if (!hasGemini && !hasHuggingFace && !hasOpenAI && !freeLlmSelected()) return callCloudflareFreeProvider(notes, category);
+  if (!hasGemini && !hasHuggingFace && !hasOpenAI) return callCloudflareFreeProvider(notes, category);
 
   // Paid work requires an authenticated app identity (or an explicitly trusted edge) and the shared quota.
   const identity = await getChatGPTUser();
