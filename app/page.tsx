@@ -40,9 +40,9 @@ function isStructuredDisclosure(value: unknown): value is StructuredDisclosure {
     && Array.isArray(value.components) && value.components.every((item) => typeof item === "string")
     && Array.isArray(value.keywords) && value.keywords.every((item) => typeof item === "string")
     && Array.isArray(value.missingQuestions) && value.missingQuestions.every((item) => typeof item === "string")
-    && (value.mode === "live" || value.mode === "gemini-live" || value.mode === "huggingface-live" || value.mode === "freellmapi-live" || value.mode === "kilo-free-live" || value.mode === "demo-fallback")
+    && (value.mode === "live" || value.mode === "gemini-live" || value.mode === "huggingface-live" || value.mode === "freellmapi-live" || value.mode === "kilo-free-live" || value.mode === "demo-fallback" || value.mode === "cloudflare-free-live")
     && (value.provenance.kind === "model-assisted-draft" || value.provenance.kind === "deterministic-fallback")
-    && (value.provenance.provider === "OpenAI" || value.provenance.provider === "Gemini" || value.provenance.provider === "Hugging Face" || value.provenance.provider === "FreeLLMAPI" || value.provenance.provider === "Kilo Gateway" || value.provenance.provider === null)
+    && (value.provenance.provider === "OpenAI" || value.provenance.provider === "Gemini" || value.provenance.provider === "Hugging Face" || value.provenance.provider === "FreeLLMAPI" || value.provenance.provider === "Kilo Gateway" || value.provenance.provider === "Cloudflare Workers AI" || value.provenance.provider === null)
     && (value.provenance.routerSelector === undefined || typeof value.provenance.routerSelector === "string")
     && (value.provenance.requestedModel === undefined || typeof value.provenance.requestedModel === "string")
     && (typeof value.provenance.model === "string" || value.provenance.model === null);
@@ -114,7 +114,6 @@ export default function Home() {
   const [manufacturing, setManufacturing] = useState<ManufacturingHandoff | null>(null);
   const [manufacturingLoading, setManufacturingLoading] = useState(false);
   const [followUp, setFollowUp] = useState("");
-  const [kiloConsent, setKiloConsent] = useState(false);
 
   const roleBrief = useMemo(() => {
     const sourceNote = researchResults.length > 0
@@ -223,12 +222,11 @@ export default function Home() {
       return;
     }
     setLoading(true);
-    setKiloConsent(false);
     try {
       const response = await fetch("/api/disclosure", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ notes, category: nextDraft.category, kiloConsent }),
+        body: JSON.stringify({ notes, category: nextDraft.category }),
       });
       const payload: unknown = await response.json();
       if (!response.ok || !isStructuredDisclosure(payload)) {
@@ -236,7 +234,7 @@ export default function Home() {
       }
       setDraft((current) => ({ ...current, disclosure: payload }));
       setActiveStage("frame");
-      if (payload.mode === "demo-fallback") setMessage("A deterministic scaffold was returned. Model-assisted generation requires an enabled provider and the configured identity and quota controls.");
+      if (payload.mode === "demo-fallback") setMessage("No model output was returned. This is only a local scaffold; check the AI API connection before relying on generated content.");
       else setMessage("Candidate drafted. Treat every mechanism and target as a proposal until tested.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The invention draft could not be generated.");
@@ -374,7 +372,6 @@ export default function Home() {
   function clearDraft() {
     if (!window.confirm("Clear this unsaved brief and candidate from this browser session?")) return;
     setDraft(EMPTY_DRAFT);
-    setKiloConsent(false);
     setResearchQuery("");
     setResearchResults([]);
     setRoleResults({});
@@ -466,12 +463,11 @@ export default function Home() {
                 <textarea id="success" maxLength={1000} rows={3} value={draft.successCriteria} onChange={(event) => setDraftField("successCriteria", event.target.value)} placeholder="Baseline, measurable outcome, trade-offs, and what would falsify the idea…" />
               </div>
               </details>
-              <label><input type="checkbox" checked={kiloConsent} onChange={(event) => setKiloConsent(event.target.checked)} /> If enabled, use the optional Kilo free model for this draft. I agree to send this brief to Kilo and the Baidu model provider, which may retain or use the data. Do not include confidential inventions, secrets, or personal data.</label>
               <div className={styles.formActions}>
                 <button className={styles.primary} type="submit" disabled={loading}>{loading ? "Generating candidate…" : "Generate invention candidate"}</button>
                 <button className={styles.quiet} type="button" onClick={clearDraft}>Clear unsaved work</button>
               </div>
-              <p className={styles.formFootnote}>Your unfinished brief stays in this browser session. Generating sends it to an AI provider; Cloudflare Workers AI is used when no provider is configured or a free router cannot return a valid draft. Sign in to save a private workspace.</p>
+              <p className={styles.formFootnote}>Generating sends your brief to the configured AI provider; Cloudflare Workers AI is the free default. Do not include confidential inventions, secrets, or personal data. Sign in to save a private workspace.</p>
             </form>
           </section>
 
