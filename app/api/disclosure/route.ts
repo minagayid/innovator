@@ -7,7 +7,7 @@ import { freeLlmChat, freeLlmSelected } from "../../ai/freellmapi.ts";
 import { callKiloFree, KILO_FREE_MODEL } from "../../ai/kilo-free.ts";
 
 const PROVIDER_TIMEOUT_MS = 15_000;
-const CLOUDFLARE_GATEWAY_TIMEOUT_MS = 45_000;
+const CLOUDFLARE_GATEWAY_TIMEOUT_MS = 40_000;
 const CLOUDFLARE_GATEWAY_URL = "https://project-ai-gateway.minagayid.workers.dev/v1/chat/completions";
 const CLOUDFLARE_GATEWAY_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const MAX_PROVIDER_OUTPUT_TOKENS = 1200;
@@ -90,7 +90,7 @@ async function callPaidProvider(hasGemini: boolean, hasHuggingFace: boolean, not
     ], MAX_PROVIDER_OUTPUT_TOKENS);
     const disclosure = result ? parseStructuredDisclosure(result.text) : null;
     if (disclosure && result) return NextResponse.json({ ...disclosure, mode: "freellmapi-live", provenance: { kind: "model-assisted-draft", provider: "FreeLLMAPI", model: null, routerSelector: result.selector } });
-    return NextResponse.json(buildFallbackDisclosure(notes, category));
+    return callCloudflareFreeProvider(notes, category);
   }
   // Use one paid provider per request. A failed Gemini call does not fall through to OpenAI.
   if (hasGemini) {
