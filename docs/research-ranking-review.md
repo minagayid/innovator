@@ -1,6 +1,13 @@
 # Literature ranking review
 
-The Research Lab displays SciFact as benchmark evidence. The [Kaggle output for version 377264106](https://www.kaggle.com/code/minagayid/innovator-scifact-literature-ranking-gpu/output?scriptVersionId=377264106) returned HTTP 404 with the access available on 2 December 2026. The project owner reported 300 held-out SciFact queries, with nDCG@10 increasing from 0.6967 to 0.7155 and Recall@10 increasing from 0.8157 to 0.8396. The output and checkpoint still need independent verification.
+The Research Lab displays two verified Kaggle evaluations. The signed-in SciFact output contains the evaluation JSON and a SafeTensors checkpoint. The fixed SciDocs check contains a separate evaluation JSON. Access to these private runs requires the Kaggle account that owns them.
+
+| Benchmark | Queries | Frozen encoder → hybrid nDCG@10 | Frozen encoder → hybrid Recall@10 | Output |
+| --- | ---: | ---: | ---: | --- |
+| SciFact held-out split | 300 | 0.6967 → 0.7155 | 0.8157 → 0.8396 | [Kaggle version 377264106](https://www.kaggle.com/code/minagayid/innovator-scifact-literature-ranking-gpu/output?scriptVersionId=377264106) |
+| SciDocs citation retrieval | 512 | 0.1995 → 0.2098 | 0.2124 → 0.2236 | [Kaggle version 377276716](https://www.kaggle.com/code/minagayid/innovator-scidocs-transfer-check-gpu/output?scriptVersionId=377276716) |
+
+The SciDocs evaluation scored 25,657 documents with the same pinned encoder and coefficients learned on SciFact. The paired bootstrap 95% interval for the nDCG@10 gain over the frozen encoder was 0.0054–0.0155. The SciDocs task measures citation retrieval from paper titles. Product queries and patent search need their own evaluations.
 
 ## Product smoke check
 
@@ -13,10 +20,10 @@ From the repository root, run `node --experimental-strip-types scripts/research-
 | phase change materials for thermal energy storage review | [10.1016/s1359-4311(02)00192-8](https://doi.org/10.1016/S1359-4311(02)00192-8) | Reference absent from the six returned records. OpenAlex responded and Crossref was unavailable. The reference resolved separately by exact DOI. |
 | 10.1038/nature14539 | [Exact DOI](https://doi.org/10.1038/nature14539) | Exact match from OpenAlex, with five related records in this run. |
 
-The three title queries are navigation checks against known references. They do not supply complete relevance judgments or a product nDCG/recall score. There is no candidate score without the trained checkpoint and evaluation inputs.
+The three title queries are navigation checks against known references. Product-wide nDCG and recall require complete relevance judgments and candidate scores on a frozen provider result set.
 
 ## Ranking decision
 
-Production and preview use provider ordering. Before enabling a ranker, verify the pinned Kaggle metrics and checkpoint hash with authorized access. Freeze a new set of labeled product queries and capture one candidate pool per query. Run the current ordering and the candidate on those same records. Review per-query and aggregate nDCG@10 and Recall@10, provider-outage behavior, and regressions on exact DOI lookups. Keep the checkpoints private and preserve the original index, DOI, and source URL on every result.
+Production and preview use provider ordering. Before enabling a ranker, verify the checkpoint hash with authorized access. Freeze a new set of labeled product queries and capture one candidate pool per query. Run the current ordering and the candidate on those same records. Review per-query and aggregate nDCG@10 and Recall@10, provider-outage behavior, and regressions on exact DOI lookups. Keep the checkpoints private and preserve the original index, DOI, and source URL on every result.
 
 The shortlist holds up to 20 selected records in the browser tab session. JSON export includes the source, identifier, DOI when present, and citation metadata. Export uses a local download.

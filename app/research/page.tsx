@@ -224,20 +224,30 @@ export default function ResearchLab() {
         )}
 
         <details className={styles.panel}>
-          <summary>Literature ranking benchmark · SciFact</summary>
+          <summary>Literature ranking benchmarks</summary>
           <p className={styles.boundary}>
-            Reported Kaggle run on 300 held-out SciFact queries. Benchmark output and checkpoint have yet to be independently verified.
+            SciFact · 300 held-out queries. The trained hybrid improved on the frozen encoder.
           </p>
           <dl className={styles.benchmark}>
             <div><dt>nDCG@10</dt><dd>0.6967 → 0.7155</dd></div>
             <div><dt>Recall@10</dt><dd>0.8157 → 0.8396</dd></div>
           </dl>
-          <p className={styles.boundary}>
-            Public search uses index ordering. Model ranking requires a separate evaluation on product queries.
-          </p>
           <a className={styles.secondary}
             href="https://www.kaggle.com/code/minagayid/innovator-scifact-literature-ranking-gpu/output?scriptVersionId=377264106"
-            target="_blank" rel="noopener noreferrer">Kaggle output · version 377264106 ↗</a>
+            target="_blank" rel="noopener noreferrer">SciFact output on Kaggle ↗</a>
+          <p className={styles.boundary}>
+            SciDocs · 512 independent queries. The same weights improved citation retrieval without further training.
+          </p>
+          <dl className={styles.benchmark}>
+            <div><dt>nDCG@10</dt><dd>0.1995 → 0.2098</dd></div>
+            <div><dt>Recall@10</dt><dd>0.2124 → 0.2236</dd></div>
+          </dl>
+          <a className={styles.secondary}
+            href="https://www.kaggle.com/code/minagayid/innovator-scidocs-transfer-check-gpu/output?scriptVersionId=377276716"
+            target="_blank" rel="noopener noreferrer">SciDocs output on Kaggle ↗</a>
+          <p className={styles.boundary}>
+            Public search uses index ordering while the candidate awaits evaluation on labeled product queries.
+          </p>
         </details>
       </main>
     </div>
