@@ -104,7 +104,7 @@ export default function ResearchLab() {
         </form>
 
         {error && <p className={styles.error} role="alert">{error}</p>}
-        {busy && <p className={styles.notice} role="status">Checking the OpenAlex index…</p>}
+        {busy && <p className={styles.notice} role="status">Checking research indexes…</p>}
 
         {paper && (
           <section className={`${styles.panel} reveal`} aria-live="polite">

@@ -112,6 +112,7 @@ export default function Home() {
   const [researchResults, setResearchResults] = useState<ResearchItem[]>([]);
   const [researchLoading, setResearchLoading] = useState(false);
   const [researchError, setResearchError] = useState("");
+  const [researchNotice, setResearchNotice] = useState("");
   const [roleResults, setRoleResults] = useState<Partial<Record<RoleName, RoleResponse>>>({});
   const [roleLoading, setRoleLoading] = useState<RoleName | null>(null);
   const [manufacturing, setManufacturing] = useState<ManufacturingHandoff | null>(null);
@@ -346,6 +347,7 @@ export default function Home() {
 
   async function searchResearch(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
+    setResearchNotice("");
     const query = researchQuery.trim();
     if (!query) {
       setResearchError("Enter a mechanism, field, or bottleneck to search.");
@@ -355,9 +357,13 @@ export default function Home() {
     setResearchLoading(true);
     try {
       const response = await fetch(`/api/research?q=${encodeURIComponent(query)}`);
-      const payload = await response.json() as { results?: ResearchItem[]; error?: string };
+      const payload = await response.json() as { results?: ResearchItem[]; unavailable?: string[]; error?: string };
       if (!response.ok) throw new Error(payload.error || "Research search failed.");
-      setResearchResults(payload.results || []);
+      const results = payload.results || [];
+      setResearchResults(results);
+      const unavailable = payload.unavailable?.join(", ");
+      if (unavailable) setResearchNotice(`Some indexes are unavailable (${unavailable}). Results may be incomplete.`);
+      else if (results.length === 0) setResearchNotice("No indexed records matched this query.");
     } catch (cause) {
       setResearchResults([]);
       setResearchError(cause instanceof Error ? cause.message : "Research search failed. Try again.");
@@ -538,9 +544,10 @@ export default function Home() {
               <input id="research-query" className={styles.researchInput} value={researchQuery} onChange={(event) => setResearchQuery(event.target.value)} placeholder="Search mechanism, field, or bottleneck" maxLength={180} />
               <button className={styles.primary} type="submit" disabled={researchLoading}>{researchLoading ? "Searching…" : "Search records"}</button>
             </form>
+            {researchNotice && <p className={styles.formFootnote} role="status">{researchNotice}</p>}
             {researchError && <p className={styles.error} role="alert">{researchError}</p>}
             {researchLoading && <p className={styles.notice} role="status" aria-live="polite">Checking two public indexes. Opening a source will not attach evidence automatically.</p>}
-            {!researchLoading && researchResults.length === 0 && !researchError && <div className={styles.resultEmpty}>No records loaded. Search for a mechanism or bottleneck, then record what each source supports and what remains unproven.</div>}
+            {!researchLoading && researchResults.length === 0 && !researchError && !researchNotice && <div className={styles.resultEmpty}>No records loaded. Search for a mechanism or bottleneck, then record what each source supports and what remains unproven.</div>}
             {researchResults.length > 0 && <div className={styles.results} aria-live="polite">{researchResults.map((item) => <article className={styles.result} key={`${item.source}-${item.id}`}>
               <div><div className={styles.resultMeta}><b>{item.source}</b><span>· {item.year || "year unlisted"}</span><span>· Sourced record</span></div><h3>{item.title}</h3><p>{item.venue} · {item.authors.join(", ") || "authors unlisted"}</p></div>
               <a href={item.url} target="_blank" rel="noopener noreferrer">Open source ↗</a>
