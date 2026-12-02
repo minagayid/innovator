@@ -38,6 +38,15 @@ export default function ResearchLab() {
     try {
       const response = await fetch(`/api/scholar?paper=${encodeURIComponent(value)}`);
       const payload: ScholarResponse = await response.json();
+      if (response.status >= 500) {
+        const { lookupPublicIndexes } = await import("../lib/public-research-client");
+        const recovered = await lookupPublicIndexes(value);
+        if (recovered.paper) {
+          setPaper(recovered.paper);
+          setRelated(recovered.related);
+          return;
+        }
+      }
       if (!response.ok || !payload.paper) throw new Error(payload.error || "No record matched that paper.");
       setPaper(payload.paper);
       setRelated(payload.related ?? []);

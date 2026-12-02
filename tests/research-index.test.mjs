@@ -38,3 +38,16 @@ test("exact DOI lookup resolves a DataCite DOI during an OpenAlex outage", async
   assert.deepEqual(result.related, []);
   assert.equal(parseDoi("https://invalid.example/" + doi), null);
 });
+
+test("public index recovery sends no app credentials or referrer and confines the request to indexes", async () => {
+  const { publicIndexFetch } = await import("../app/lib/public-research-client.ts");
+  const call = publicIndexFetch(async (url, options) => {
+    assert.equal(url.host, "api.crossref.org");
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.referrerPolicy, "no-referrer");
+    assert.deepEqual(options.headers, { Accept: "application/json" });
+    return Response.json({ message: { items: [] } });
+  });
+  await assert.rejects(call("https://unlisted.example/index"), /unavailable/);
+  await call("https://api.crossref.org/works", { headers: { Authorization: "example" } });
+});

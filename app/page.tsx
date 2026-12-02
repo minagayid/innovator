@@ -358,6 +358,16 @@ export default function Home() {
     try {
       const response = await fetch(`/api/research?q=${encodeURIComponent(query)}`);
       const payload = await response.json() as { results?: ResearchItem[]; unavailable?: string[]; error?: string };
+      if (response.status >= 500) {
+        const { searchPublicIndexes } = await import("./lib/public-research-client");
+        const recovered = await searchPublicIndexes(query);
+        if (recovered.sources.length > 0) {
+          setResearchResults(recovered.results);
+          const incomplete = recovered.unavailable.length ? " Some indexes could not be reached." : "";
+          setResearchNotice((recovered.results.length ? "Public indexes reached directly." : "No indexed records matched this query.") + incomplete);
+          return;
+        }
+      }
       if (!response.ok) throw new Error(payload.error || "Research search failed.");
       const results = payload.results || [];
       setResearchResults(results);
