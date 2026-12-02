@@ -1,29 +1,67 @@
 "use client";
 
 import Link from "next/link";
-import { CSSProperties, FormEvent, useState } from "react";
+import { CSSProperties, FormEvent, useEffect, useState } from "react";
 import styles from "./page.module.css";
 
-type ScholarPaper = {
-  id: string;
-  title: string;
-  authors: string[];
-  year: number | null;
-  venue: string;
-  url: string;
-  doi: string | null;
-  citedBy: number | null;
-  abstract: string;
-};
-type ScholarResponse = { paper?: ScholarPaper; related?: ScholarPaper[]; error?: string };
+import { addEvidence, evidenceKey, exportEvidence, readShortlist, shortlistLimit, shortlistStorageKey, type EvidenceRecord } from "../lib/evidence-shortlist";
+import type { Paper } from "../lib/research-index";
+
+type ScholarResponse = { paper?: Paper; related?: Paper[]; error?: string };
 
 export default function ResearchLab() {
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [paper, setPaper] = useState<ScholarPaper | null>(null);
-  const [related, setRelated] = useState<ScholarPaper[]>([]);
+  const [paper, setPaper] = useState<Paper | null>(null);
+  const [related, setRelated] = useState<Paper[]>([]);
   const [seeded, setSeeded] = useState(false);
+
+  const [shortlist, setShortlist] = useState<EvidenceRecord[]>([]);
+  const [savedToSession, setSavedToSession] = useState(true);
+
+  useEffect(() => {
+    try {
+      const stored = sessionStorage.getItem(shortlistStorageKey);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Session data is available only after hydration.
+      setShortlist(readShortlist(stored));
+    } catch {
+      setSavedToSession(false);
+    }
+  }, []);
+
+  function updateShortlist(next: EvidenceRecord[]) {
+    setShortlist(next);
+    try {
+      sessionStorage.setItem(shortlistStorageKey, JSON.stringify(next));
+    } catch {
+      setSavedToSession(false);
+    }
+  }
+
+  function shortlistButton(item: Paper) {
+    const key = evidenceKey(item);
+    const saved = shortlist.some((entry) => evidenceKey(entry) === key);
+    return (
+      <button
+        className={styles.secondary}
+        type="button"
+        aria-pressed={saved}
+        aria-label={`Shortlist ${item.title}`}
+        disabled={!saved && shortlist.length >= shortlistLimit}
+        onClick={() => updateShortlist(saved ? shortlist.filter((entry) => evidenceKey(entry) !== key) : addEvidence(shortlist, item))}
+      >{saved ? "Shortlisted" : "Shortlist evidence"}</button>
+    );
+  }
+
+  function downloadShortlist() {
+    const url = URL.createObjectURL(new Blob([exportEvidence(shortlist)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "innovator-evidence.json";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   async function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -119,7 +157,7 @@ export default function ResearchLab() {
           <section className={`${styles.panel} reveal`} aria-live="polite">
             <div className={styles.panelHeader}>
               <div>
-                <p className={styles.kicker}>Seed paper · sourced record</p>
+                <p className={styles.kicker}>Seed paper · {paper.source} · sourced record</p>
                 <h2>{paper.title}</h2>
                 <p>{paper.authors.join(", ") || "authors unlisted"} · {paper.venue}{paper.year ? ` · ${paper.year}` : ""}{paper.citedBy !== null ? ` · ${paper.citedBy} citations` : ""}</p>
               </div>
@@ -128,6 +166,7 @@ export default function ResearchLab() {
             <div className={styles.actions}>
               <button className={styles.primary} type="button" onClick={seedStudio}>{seeded ? "Opening the studio…" : "Build invention ideas from this paper"}</button>
               <a className={styles.secondary} href={paper.url} target="_blank" rel="noopener noreferrer">Open source ↗</a>
+              {shortlistButton(paper)}
             </div>
           </section>
         )}
@@ -138,10 +177,13 @@ export default function ResearchLab() {
             <div className={styles.grid}>
               {related.map((item, index) => (
                 <article className={`${styles.card} reveal`} style={{ "--d": `${index * 60}ms` } as CSSProperties} key={item.id}>
-                  <div className={styles.cardMeta}><b>OpenAlex</b><span>{item.year || "year unlisted"}</span>{item.citedBy !== null && <span>· {item.citedBy} citations</span>}</div>
+                  <div className={styles.cardMeta}><b>{item.source}</b><span>{item.year || "year unlisted"}</span>{item.citedBy !== null && <span>· {item.citedBy} citations</span>}</div>
                   <h3>{item.title}</h3>
                   <p>{item.venue} · {item.authors.slice(0, 3).join(", ") || "authors unlisted"}</p>
-                  <a href={item.url} target="_blank" rel="noopener noreferrer">Open source ↗</a>
+                  <div className={styles.actions}>
+                    <a href={item.url} target="_blank" rel="noopener noreferrer">Open source ↗</a>
+                    {shortlistButton(item)}
+                  </div>
                 </article>
               ))}
             </div>
@@ -152,10 +194,51 @@ export default function ResearchLab() {
         {!paper && !busy && !error && (
           <section className={`${styles.hints} reveal`} style={{ "--d": "140ms" } as CSSProperties}>
             <article><strong>1 · Supply the paper</strong><p>Paste a DOI or link for an exact match, or a title for a best-effort match.</p></article>
-            <article><strong>2 · Review the neighborhood</strong><p>The lab pulls the closest related records from the OpenAlex index.</p></article>
+            <article><strong>2 · Review the neighborhood</strong><p>The lab looks up related records in public research indexes.</p></article>
             <article><strong>3 · Seed the studio</strong><p>One click sends the paper and its neighborhood into your invention brief.</p></article>
           </section>
         )}
+        {shortlist.length > 0 && (
+          <section className={styles.panel} aria-labelledby="evidence-shortlist">
+            <div className={`${styles.panelHeader} ${styles.shortlistHeader}`}>
+              <div>
+                <h2 id="evidence-shortlist">Evidence shortlist</h2>
+                <p role="status">{shortlist.length} of {shortlistLimit} records · {savedToSession ? "Saved in this tab for the session" : "Saved on this page until you leave"}</p>
+              </div>
+              <button className={styles.secondary} type="button" onClick={downloadShortlist}>Export evidence JSON</button>
+            </div>
+            <ul className={styles.shortlist}>
+              {shortlist.map((item) => (
+                <li key={evidenceKey(item)}>
+                  <div>
+                    <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a>
+                    <p>{item.source}{item.year ? ` · ${item.year}` : ""}{item.doi ? ` · DOI ${item.doi}` : ""}</p>
+                  </div>
+                  <button className={styles.secondary} type="button" aria-label={`Remove ${item.title} from shortlist`}
+                    onClick={() => updateShortlist(shortlist.filter((entry) => evidenceKey(entry) !== evidenceKey(item)))}
+                  >Remove</button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <details className={styles.panel}>
+          <summary>Literature ranking benchmark · SciFact</summary>
+          <p className={styles.boundary}>
+            Reported Kaggle run on 300 held-out SciFact queries. Benchmark output and checkpoint have yet to be independently verified.
+          </p>
+          <dl className={styles.benchmark}>
+            <div><dt>nDCG@10</dt><dd>0.6967 → 0.7155</dd></div>
+            <div><dt>Recall@10</dt><dd>0.8157 → 0.8396</dd></div>
+          </dl>
+          <p className={styles.boundary}>
+            Public search uses index ordering. Model ranking requires a separate evaluation on product queries.
+          </p>
+          <a className={styles.secondary}
+            href="https://www.kaggle.com/code/minagayid/innovator-scifact-literature-ranking-gpu/output?scriptVersionId=377264106"
+            target="_blank" rel="noopener noreferrer">Kaggle output · version 377264106 ↗</a>
+        </details>
       </main>
     </div>
   );

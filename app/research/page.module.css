@@ -114,3 +114,13 @@
   .search { flex-direction: column; }
   .hints { grid-template-columns: 1fr; }
 }
+
+.shortlistHeader { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.shortlist { margin: 0; padding: 0; list-style: none; }
+.shortlist li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; }
+.shortlist li + li { border-top: 1px solid rgba(255, 255, 255, .1); }
+.shortlist a { color: inherit; overflow-wrap: anywhere; }
+.shortlist p { margin: 6px 0 0; overflow-wrap: anywhere; }
+.panel summary { cursor: pointer; }
+.benchmark { display: flex; flex-wrap: wrap; gap: 16px 28px; }
+.benchmark dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
