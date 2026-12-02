@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Innovator Research Assistant</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./mount.mjs"></script>
+</head>
+<body>
+  <main>
+    <nav aria-label="Innovator"><a href="../">Innovator research archive</a></nav>
+    <header>
+      <h1>Draft an invention test</h1>
+      <p>Start with a problem, how it’s handled today, and what you can measure. Innovator proposes a mechanism and a first comparison.</p>
+      <p>Use a non-confidential example. Chat sends your messages to the model provider you choose.</p>
+    </header>
+    <p id="agent-status" role="status">Loading the research assistant…</p>
+    <section id="agent-app" aria-label="Research chat">
+      <div data-ns-slot="header"></div>
+      <div class="agent-panels">
+        <div data-ns-slot="chat"></div>
+        <div data-ns-slot="agents"></div>
+      </div>
+      <div data-ns-slot="settings"></div>
+    </section>
+    <footer><a href="./agent-manifest.json">Agent manifest</a> · <a href="./innovator-research.network.json">Network definition</a></footer>
+  </main>
+</body>
+</html>
