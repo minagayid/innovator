@@ -39,7 +39,7 @@ test("production start serves the generator and anonymous session endpoint", asy
   const output = [];
   const child = spawn(process.execPath, [startScript, "--host", "127.0.0.1", "--port", port], {
     cwd: root,
-    env: { ...process.env, PORT: undefined, HOST: undefined },
+    env: { ...process.env, PORT: undefined, HOST: undefined, INNOVATOR_NODE_RESEARCH: "1" },
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
   });
@@ -52,6 +52,10 @@ test("production start serves the generator and anonymous session endpoint", asy
     const session = await fetch(`http://127.0.0.1:${port}/api/session`);
     assert.equal(session.status, 200);
     assert.deepEqual(await session.json(), { user: null });
+    const research = await fetch(`http://127.0.0.1:${port}/api/research?q=`);
+    assert.equal(research.status, 400);
+    assert.equal(research.headers.get("x-content-type-options"), "nosniff");
+    assert.equal((await research.json()).error, "A research query is required.");
   } finally {
     await stopProcessTree(child);
   }

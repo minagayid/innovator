@@ -15,6 +15,7 @@ RUN pnpm build
 ENV NODE_ENV="production" \
     HOST="0.0.0.0" \
     PORT="80" \
+    INNOVATOR_NODE_RESEARCH="1" \
     WRANGLER_WRITE_LOGS="false" \
     WRANGLER_SEND_METRICS="false" \
     WRANGLER_LOG_PATH="/app/.wrangler/logs" \
