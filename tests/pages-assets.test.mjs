@@ -23,3 +23,29 @@ test("published local draft UI imports the content-addressed current generator",
   assert.equal(draft.title, "Rainwater overflow and storage concept");
   assert.match(draft.mechanism, /overflow diverter.*second closed container/);
 });
+
+test("published assistant network validates and runs the shared draft action", async () => {
+  const bundle = new URL("../dist-pages/agentic/", import.meta.url);
+  const read = (name) => readFile(new URL(name, bundle), "utf8");
+  const manifest = JSON.parse(await read("agent-manifest.json"));
+  const [entry] = manifest.networks;
+  const { AgentNetwork, validateNetwork } = await import(new URL("runtime/kernel.js", bundle));
+  const { ActionRegistry } = await import(new URL("runtime/actions.js", bundle));
+  const { registerActions } = await import(new URL(manifest.actions.module, bundle));
+  const { SYNTHETIC_EXAMPLE } = await import(new URL("local-candidate.mjs", bundle));
+  const network = new AgentNetwork(JSON.parse(await read(entry.hocon)), entry.name);
+  assert.equal(network.findFrontMan(), entry.front_man);
+  assert.deepEqual(validateNetwork(network).errors, []);
+  const scope = { base: "https://example.test/innovator/agentic", network: entry.name };
+  const registry = new ActionRegistry();
+  registerActions({ register: (action) => registry.register(scope, action) });
+  const [action] = registry.catalog(scope);
+  assert.deepEqual([action.name], manifest.actions.agentTools);
+  assert.equal(action.effect, "read");
+  const component = { kind: "action", action: action.ref, arguments: SYNTHETIC_EXAMPLE };
+  const [receipt] = await registry.execute(registry.prepare(component), async () => true, "test");
+  assert.equal(receipt.status, "succeeded");
+  assert.equal(receipt.result.draft.title, "Rainwater overflow and storage concept");
+  assert.throws(() => registry.prepare({ ...component, arguments: { problem: "garden", unexpected: true } }), /Unexpected/);
+  assert.match(await read("index.html"), /data-ns-slot="chat"/);
+});

@@ -40,3 +40,9 @@ The expected URL is `https://minagayid.github.io/innovator/` after the first suc
 - [GitHub Docs, Creating a GitHub Pages site](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site)
 - [Hugging Face chat completion API](https://huggingface.co/docs/inference-providers/en/tasks/chat-completion)
 - [Hugging Face Inference Providers pricing](https://huggingface.co/docs/inference-providers/en/pricing)
+
+## Open Agentic Web competition prototype
+
+The `/agentic/` page exposes a public agent manifest and a portable network definition. Its browser runtime connects one read-only action to the same deterministic draft builder used by the main archive. The model receives only the non-confidential problem details typed into the chat. Visitors choose a provider and supply their own key in the runtime settings. The assistant does not expose saved briefs or private account data.
+
+The unmodified Apache-2.0 browser runtime in `public/agentic/runtime/` comes from `cognizant-ai-labs/agentic-web` at `d6d15911048b46b74f7e5a212ebc55b3daf97951`. Its license and source notes ship in the bundle. The archive build copies the runtime and adds the current shared draft module. Serve the generated `dist-pages/` over HTTP for local testing.
