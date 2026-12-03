@@ -343,3 +343,53 @@
   .researchForm { flex-direction: column; }
   .panel { padding: 20px 18px; }
 }
+
+/* ---------- Piece 2 — simple front door ---------- */
+.frontDoor { margin-bottom: 26px; }
+.localeBar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.localeButton {
+  padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line);
+  background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.localeButton:hover { color: var(--ink); border-color: var(--line-bright); }
+.localeActive { background: rgba(163, 230, 53, 0.12); border-color: rgba(163, 230, 53, 0.4); color: var(--ink); }
+.frontDoorTitle { font-family: var(--font-display); font-size: clamp(28px, 4.5vw, 44px); line-height: 1.1; margin: 0 0 10px; letter-spacing: -0.02em; }
+.frontDoorTitle em { color: var(--accent); font-style: normal; }
+.frontDoorLead { color: var(--muted); font-size: 15px; margin: 0 0 20px; }
+.composer { display: flex; gap: 12px; align-items: stretch; }
+.composerBox {
+  position: relative; flex: 1; display: flex; align-items: center;
+  border: 1px solid var(--line-bright); border-radius: 16px; background: rgba(148, 180, 220, 0.05);
+}
+.composerBox:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(163, 230, 53, 0.15); }
+.composerInput {
+  flex: 1; border: 0; outline: 0; background: transparent; color: var(--ink);
+  font: inherit; font-size: 15px; line-height: 1.5; padding: 14px 16px; resize: none; min-height: 52px;
+}
+.composerInput::placeholder { color: var(--faint); }
+.micButton {
+  flex: none; display: grid; place-items: center; width: 40px; height: 40px; margin-right: 8px;
+  border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer;
+  transition: color 0.2s, border-color 0.2s, background 0.2s;
+}
+.micButton:hover:not(:disabled) { color: var(--ink); border-color: var(--accent); }
+.micButton:disabled { opacity: 0.4; cursor: not-allowed; }
+.micListening { color: #fff; background: #dc2626; border-color: #dc2626; animation: micPulse 1.4s ease-in-out infinite; }
+@keyframes micPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45); } 50% { box-shadow: 0 0 0 8px rgba(220, 38, 38, 0); } }
+.voiceNote { margin: 10px 0 0; font-size: 13px; color: var(--accent-2); }
+.frontDoorResults { margin-top: 22px; }
+.resultsTabs { display: flex; gap: 8px; margin: 14px 0 4px; }
+.tabButton {
+  padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line);
+  background: transparent; color: var(--muted); font-size: 13.5px; font-weight: 600; cursor: pointer;
+}
+.tabButton:hover { color: var(--ink); }
+.tabActive { background: rgba(163, 230, 53, 0.12); border-color: rgba(163, 230, 53, 0.4); color: var(--ink); }
+.patentLinks { margin-top: 8px !important; }
+.patentLinks a { font-size: 12.5px; font-weight: 600; }
+.studioToggle { margin: 4px 0 26px; }
+.studioToggle .fieldHint { margin-top: 8px; }
+@media (max-width: 760px) {
+  .composer { flex-direction: column; }
+  .composer .primary { width: 100%; }
+}

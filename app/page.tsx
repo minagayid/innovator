@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { CSSProperties, FormEvent, useEffect, useMemo, useState } from "react";
+import { CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { LOCALES, detectQueryLanguage, isLocale, speechLangFor, stringsFor, type Locale } from "./lib/i18n";
 import { parseStructuredDisclosure, type StructuredDisclosure } from "./api/disclosure/input";
 import { buildInventionMediaPrompts } from "./media-prompts";
 import { buildPatentscopeQuery, buildPatentscopeUrl } from "./patentscope";
@@ -17,6 +18,20 @@ type PlanItem = { stage: string; action: string; output: string };
 type ManufacturingHandoff = { mode: string; boundary: string; requirements: Array<{ item: string; provenance: string; acceptance: string }>; componentRecords: Array<{ component: string; provenance: string; supplier: string; incomingInspection: string }>; gates: Array<{ gate: string; holdPoint: string; reversalCriteria: string }>; exclusions: string[]; unresolved: string[] };
 type RoleResponse = { role?: RoleName; mode?: string; provenance?: { provider?: string | null; model?: string | null; evidence?: string }; candidate?: RoleCandidate; committee?: CommitteeItem[]; plan?: PlanItem[]; result?: unknown };
 type StageId = "frame" | "bridge" | "challenge" | "test";
+type FrontDoorPaper = { id: string; title: string; authors: string[]; year: number | null; venue: string; url: string; source: string; abstract?: string };
+type FrontDoorPatent = { id: string; publication_number: string; title: string; abstract: string; inventors: string[]; assignee: string | null; url: string; linkouts: { googlePatents: string; patentscope: string; espacenet: string }; source: string };
+
+// Browser-native Web Speech API (free, client-side, no audio upload).
+// Minimal structural types — the API is not in this project's TS lib.
+type SpeechRecognitionResultLike = { readonly isFinal: boolean; readonly 0: { readonly transcript: string } };
+type SpeechRecognitionEventLike = { readonly resultIndex: number; readonly results: ArrayLike<SpeechRecognitionResultLike> };
+type SpeechRecognitionLike = {
+  lang: string; interimResults: boolean; continuous: boolean;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onend: (() => void) | null; onerror: (() => void) | null;
+  start: () => void; stop: () => void;
+};
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
 
 const STAGES: Array<{ id: StageId; number: string; title: string; hint: string }> = [
   { id: "frame", number: "01", title: "Frame", hint: "One box, your words" },
@@ -117,6 +132,24 @@ export default function Home() {
   const [manufacturing, setManufacturing] = useState<ManufacturingHandoff | null>(null);
   const [manufacturingLoading, setManufacturingLoading] = useState(false);
   const [followUp, setFollowUp] = useState("");
+  // Piece 2 — simple front door (ChatGPT-like): one small box, mic, 5 languages.
+  const [locale, setLocale] = useState<Locale>("en");
+  const [showStudio, setShowStudio] = useState(false);
+  const [frontDoorText, setFrontDoorText] = useState("");
+  const [frontDoorListening, setFrontDoorListening] = useState(false);
+  const [voiceSupported, setVoiceSupported] = useState(false);
+  const [frontDoorVoiceNote, setFrontDoorVoiceNote] = useState("");
+  const [frontDoorLoading, setFrontDoorLoading] = useState(false);
+  const [frontDoorError, setFrontDoorError] = useState("");
+  const [frontDoorPapers, setFrontDoorPapers] = useState<FrontDoorPaper[]>([]);
+  const [frontDoorPatents, setFrontDoorPatents] = useState<FrontDoorPatent[]>([]);
+  const [frontDoorTab, setFrontDoorTab] = useState<"papers" | "patents">("papers");
+  const [frontDoorSearched, setFrontDoorSearched] = useState(false);
+  const [frontDoorPartial, setFrontDoorPartial] = useState(false);
+  const [frontDoorTranslated, setFrontDoorTranslated] = useState(false);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const voiceBaseRef = useRef("");
+  const t = stringsFor(locale);
 
   const roleBrief = useMemo(() => {
     const sourceNote = researchResults.length > 0
@@ -182,6 +215,28 @@ export default function Home() {
     if (issue === "google_email_not_allowed") setAuthError("This Google account is not on the configured access list.");
     else if (issue) setAuthError("Sign-in could not be completed. Check the OAuth configuration and try again.");
   }, []);
+
+  useEffect(() => {
+    const w = window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown };
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Voice support and saved language are browser-only facts read once after mount.
+    setVoiceSupported(Boolean(w.SpeechRecognition || w.webkitSpeechRecognition));
+    try {
+      const saved = window.localStorage.getItem("innovator-locale-v1");
+      if (isLocale(saved)) setLocale(saved);
+    } catch {
+      // Language preference is optional.
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("innovator-locale-v1", locale);
+    } catch {
+      // Language preference is optional.
+    }
+    document.documentElement.lang = locale;
+    document.documentElement.dir = LOCALES.find((entry) => entry.code === locale)?.dir ?? "ltr";
+  }, [locale]);
 
   useEffect(() => {
     if (!draftReady) return;
@@ -366,6 +421,115 @@ export default function Home() {
     }
   }
 
+  // Translate a non-English query to English for the (mostly English)
+  // indexes, best-effort via the existing free Cloudflare gateway. Any
+  // failure falls back to the original text — search never blocks on it.
+  async function translateQueryForSearch(text: string): Promise<{ query: string; translated: boolean }> {
+    const detected = detectQueryLanguage(text);
+    if (detected === "other" || detected === "en") return { query: text, translated: false };
+    try {
+      const response = await fetch(CLOUDFLARE_GATEWAY_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project: "innovator", consent: true, input: `Translate the following text to English. Return only the English translation, no explanation, no quotation marks:\n\n${text.slice(0, 500)}` }),
+        signal: AbortSignal.timeout(15000),
+      });
+      const payload = await response.json() as { choices?: Array<{ message?: { content?: unknown } }> };
+      const translated = typeof payload.choices?.[0]?.message?.content === "string" ? payload.choices[0].message.content.trim() : "";
+      if (response.ok && translated) return { query: translated.slice(0, 180), translated: true };
+    } catch {
+      // Fall through to the original text.
+    }
+    return { query: text, translated: false };
+  }
+
+  // Voice dictation: browser-native SpeechRecognition, same placement and
+  // behaviour as ChatGPT / Claude / Gemini — mic inside the input box,
+  // tap to record, transcript lands in the box, editable before sending.
+  // No audio is recorded, uploaded, or stored anywhere.
+  function toggleVoice() {
+    if (frontDoorListening) {
+      recognitionRef.current?.stop();
+      return;
+    }
+    const w = window as unknown as { SpeechRecognition?: SpeechRecognitionConstructor; webkitSpeechRecognition?: SpeechRecognitionConstructor };
+    const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+    if (!Ctor) {
+      setFrontDoorVoiceNote(t.micUnsupported);
+      return;
+    }
+    const recognition = new Ctor();
+    recognition.lang = speechLangFor(locale);
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    voiceBaseRef.current = frontDoorText;
+    recognition.onresult = (event) => {
+      let finalText = "";
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        const item = event.results[i];
+        if (item?.isFinal) finalText += item[0]?.transcript ?? "";
+      }
+      if (finalText.trim()) {
+        const base = voiceBaseRef.current.trim();
+        const next = base ? `${base} ${finalText.trim()}` : finalText.trim();
+        voiceBaseRef.current = next;
+        setFrontDoorText(next);
+      }
+    };
+    recognition.onend = () => { setFrontDoorListening(false); recognitionRef.current = null; };
+    recognition.onerror = () => { setFrontDoorListening(false); recognitionRef.current = null; };
+    recognitionRef.current = recognition;
+    setFrontDoorListening(true);
+    setFrontDoorVoiceNote("");
+    recognition.start();
+  }
+
+  async function searchFrontDoor(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
+    const text = frontDoorText.trim();
+    if (!text) {
+      setFrontDoorError(t.enterIdea);
+      return;
+    }
+    setFrontDoorError("");
+    setFrontDoorLoading(true);
+    setFrontDoorSearched(false);
+    try {
+      const { query, translated } = await translateQueryForSearch(text);
+      const [researchResponse, patentResponse] = await Promise.all([
+        fetch(`/api/research?q=${encodeURIComponent(query)}`),
+        fetch(`/api/patent?q=${encodeURIComponent(query)}`),
+      ]);
+      const researchPayload = await researchResponse.json() as { papers?: FrontDoorPaper[]; error?: string };
+      const patentPayload = await patentResponse.json() as { patents?: FrontDoorPatent[]; error?: string };
+      if (!researchResponse.ok && !patentResponse.ok) {
+        throw new Error(researchPayload.error || patentPayload.error || "Search failed.");
+      }
+      setFrontDoorPapers(researchPayload.papers || []);
+      setFrontDoorPatents(patentPayload.patents || []);
+      setFrontDoorPartial(!researchResponse.ok || !patentResponse.ok);
+      setFrontDoorTranslated(translated);
+      setFrontDoorSearched(true);
+      setFrontDoorTab("papers");
+    } catch (cause) {
+      setFrontDoorPapers([]);
+      setFrontDoorPatents([]);
+      setFrontDoorError(cause instanceof Error ? cause.message : "Search failed. Try again.");
+    } finally {
+      setFrontDoorLoading(false);
+    }
+  }
+
+  function useInStudio() {
+    const text = frontDoorText.trim();
+    if (text) {
+      setDraft((current) => ({ ...current, problem: text }));
+      setResearchQuery(text);
+    }
+    setShowStudio(true);
+    window.setTimeout(() => scrollToStage("frame"), 50);
+  }
+
   async function runRole(role: RoleName) {
     if (!draft.problem.trim()) {
       setError("Frame a problem before running a committee or orchestration pass.");
@@ -462,6 +626,58 @@ export default function Home() {
     </header>
 
     <main className={styles.main}>
+      <section className={styles.frontDoor} aria-labelledby="front-door-title">
+        <div className={styles.localeBar} role="group" aria-label="Language / اللغة">
+          {LOCALES.map((entry) => <button key={entry.code} type="button" className={locale === entry.code ? `${styles.localeButton} ${styles.localeActive}` : styles.localeButton} onClick={() => setLocale(entry.code)} aria-pressed={locale === entry.code}>{entry.label}</button>)}
+        </div>
+        <h1 id="front-door-title" className={styles.frontDoorTitle}>Turn a hard problem into a <em>testable invention.</em></h1>
+        <p className={styles.frontDoorLead}>Patents and research papers, in one place — no separate search engines.</p>
+        <form className={styles.composer} onSubmit={searchFrontDoor}>
+          <div className={styles.composerBox}>
+            <label className={styles.visuallyHidden} htmlFor="front-door-input">{t.placeholder}</label>
+            <textarea id="front-door-input" className={styles.composerInput} rows={2} maxLength={500} value={frontDoorText} onChange={(event) => setFrontDoorText(event.target.value)} placeholder={t.placeholder} aria-label={t.placeholder} />
+            <button type="button" className={frontDoorListening ? `${styles.micButton} ${styles.micListening}` : styles.micButton} onClick={toggleVoice} disabled={!voiceSupported && !frontDoorListening} title={voiceSupported ? t.micLabel : t.micUnsupported} aria-label={t.micLabel} aria-pressed={frontDoorListening}>
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a6 6 0 0 1-12 0H4a8 8 0 0 0 7 7.94V22h2v-2.06a8 8 0 0 0 7-7.94h-2Z" /></svg>
+            </button>
+          </div>
+          <button className={styles.primary} type="submit" disabled={frontDoorLoading}>{frontDoorLoading ? t.searching : t.send}</button>
+        </form>
+        <p className={styles.fieldHint}>{t.searchHint}</p>
+        {frontDoorListening && <p className={styles.voiceNote} role="status">{t.listening}</p>}
+        {frontDoorVoiceNote && <p className={styles.voiceNote} role="status">{frontDoorVoiceNote}</p>}
+        {frontDoorError && <p className={styles.error} role="alert">{frontDoorError}</p>}
+        {frontDoorSearched && !frontDoorLoading && <div className={styles.frontDoorResults}>
+          <p className={styles.resultMeta}><b>{t.resultsFor} “{frontDoorText.trim().slice(0, 80)}”</b></p>
+          {frontDoorPartial && <p className={styles.notice}>{t.sourceFailed}</p>}
+          <div className={styles.resultsTabs} role="tablist" aria-label="Results">
+            <button type="button" role="tab" aria-selected={frontDoorTab === "papers"} className={frontDoorTab === "papers" ? `${styles.tabButton} ${styles.tabActive}` : styles.tabButton} onClick={() => setFrontDoorTab("papers")}>{t.papers} ({frontDoorPapers.length})</button>
+            <button type="button" role="tab" aria-selected={frontDoorTab === "patents"} className={frontDoorTab === "patents" ? `${styles.tabButton} ${styles.tabActive}` : styles.tabButton} onClick={() => setFrontDoorTab("patents")}>{t.patents} ({frontDoorPatents.length})</button>
+          </div>
+          {frontDoorTab === "papers" && (frontDoorPapers.length === 0
+            ? <div className={styles.resultEmpty}>{t.noResults}</div>
+            : <div className={styles.results}>{frontDoorPapers.map((item) => <article className={styles.result} key={`${item.source}-${item.id}`}>
+                <div><div className={styles.resultMeta}><b>{item.source}</b><span>· {item.year || "year unlisted"}</span><span>· Sourced record</span></div><h3>{item.title}</h3><p>{item.venue} · {item.authors.join(", ") || "authors unlisted"}</p>{item.abstract && <p>{item.abstract.slice(0, 280)}{item.abstract.length > 280 ? "…" : ""}</p>}</div>
+                <a href={item.url} target="_blank" rel="noopener noreferrer">{t.openSource}</a>
+              </article>)}</div>)}
+          {frontDoorTab === "patents" && (frontDoorPatents.length === 0
+            ? <div className={styles.resultEmpty}>{t.noResults}</div>
+            : <div className={styles.results}>{frontDoorPatents.map((item) => <article className={styles.result} key={item.publication_number}>
+                <div><div className={styles.resultMeta}><b>{item.source}</b><span>· {item.publication_number}</span><span>· Sourced record</span></div><h3>{item.title}</h3><p>{item.assignee || "assignee unlisted"} · {item.inventors.join(", ") || "inventors unlisted"}</p>{item.abstract && <p>{item.abstract.slice(0, 280)}{item.abstract.length > 280 ? "…" : ""}</p>}
+                <p className={styles.patentLinks}><a href={item.url} target="_blank" rel="noopener noreferrer">Google Patents ↗</a>{" · "}<a href={item.linkouts.patentscope} target="_blank" rel="noopener noreferrer">PATENTSCOPE ↗</a>{" · "}<a href={item.linkouts.espacenet} target="_blank" rel="noopener noreferrer">Espacenet ↗</a></p></div>
+              </article>)}</div>)}
+          {frontDoorTranslated && <p className={styles.fieldHint}>{t.translatedFrom}</p>}
+          <div className={styles.formActions}><button className={styles.secondary} type="button" onClick={useInStudio}>Open in studio →</button></div>
+        </div>}
+      </section>
+
+      <div className={styles.studioToggle}>
+        <button className={styles.secondary} type="button" onClick={() => setShowStudio((current) => !current)} aria-expanded={showStudio}>
+          {showStudio ? "Hide studio ↑" : `${t.studioToggle} ↓`}
+        </button>
+        <p className={styles.fieldHint}>{t.studioNote}</p>
+      </div>
+
+      {showStudio && (<>
       <section className={`${styles.hero} reveal`} aria-labelledby="page-title">
         <div>
           <p className={styles.eyebrow}>Research studio · provisional by design</p>
@@ -532,7 +748,7 @@ export default function Home() {
           </section>
 
           <section id="bridge" className={`${styles.panel} ${styles.researchPanel}`} aria-labelledby="bridge-title">
-            <div className={styles.panelHeader}><div><p className={styles.kicker}>Stage 02 · Bridge</p><h2 id="bridge-title">Bring in a source before you make a claim.</h2><p>Search OpenAlex and Crossref for mechanisms, bottlenecks, and field language. These are sourced navigation records—not peer review, truth, novelty, or patentability determinations.</p></div><span className={styles.step}>02</span></div>
+            <div className={styles.panelHeader}><div><p className={styles.kicker}>Stage 02 · Bridge</p><h2 id="bridge-title">Bring in a source before you make a claim.</h2><p>Search OpenAlex, Crossref, Europe PMC, PubMed, Semantic Scholar, arXiv, CORE, and Google Patents for mechanisms, bottlenecks, and field language. These are sourced navigation records—not peer review, truth, novelty, or patentability determinations.</p></div><span className={styles.step}>02</span></div>
             <form className={styles.researchForm} onSubmit={searchResearch}>
               <label className={styles.visuallyHidden} htmlFor="research-query">Search mechanism, field, or bottleneck</label>
               <input id="research-query" className={styles.researchInput} value={researchQuery} onChange={(event) => setResearchQuery(event.target.value)} placeholder="Search mechanism, field, or bottleneck" maxLength={180} />
@@ -601,6 +817,7 @@ export default function Home() {
         {currentRole && roleResults.orchestration && <div className={styles.roleResult}><div className={styles.roleResultHeader}><strong>{roleLabel("orchestration")}</strong><span>{roleResults.orchestration.mode === "deterministic-fallback" ? "Deterministic fallback · proposed" : "Provider result · proposed"}</span></div><div className={styles.roleBody}><RoleOutput response={roleResults.orchestration} /></div></div>}
         {!roleResults.orchestration && <div className={styles.resultEmpty}>The next test should name a baseline, intervention, measurement, sample or observation plan, and a result that would stop or reframe the idea.</div>}
       </section>
+      </>)}
     </main>
 
     <footer className={styles.footer}><span>Innovator · Evidence-first invention generation</span><strong>Keep the claim smaller than the evidence.</strong></footer>
