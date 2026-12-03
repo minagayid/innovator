@@ -1,0 +1,562 @@
+/**
+ * Unified free-source search for Innovator (Piece 1).
+ *
+ * Papers: OpenAlex, Crossref, Europe PMC, PubMed (E-utilities), Semantic
+ * Scholar (unauthenticated graph API), arXiv (server-only Atom feed),
+ * CORE (metadata search, no key). Patents: Google Patents XHR (undocumented
+ * public endpoint — cached, best-effort, NEVER the sole patent dependency)
+ * plus PATENTSCOPE / Espacenet / Google Patents detail link-outs.
+ *
+ * Hard rules (see docs/wipo-patentscope-integration.md and the project
+ * blueprint): never scrape Google Scholar (no official API), PATENTSCOPE
+ * search, Espacenet, or Lens. Never invent citations — every record comes
+ * from a live upstream response and carries its source URL.
+ *
+ * No source here needs a paid key. EPO OPS and USPTO PatentSearch are
+ * free-key gated and are left as clean, env-var-gated stubs below until
+ * Mina registers the free keys (see epoOpsStatus / usptoStatus).
+ */
+
+export type SourceStatus = {
+  source: string;
+  ok: boolean;
+  status?: number;
+  error?: string;
+  count: number;
+};
+
+export type PaperItem = {
+  id: string;
+  type: "paper";
+  source: string;
+  doi: string | null;
+  title: string;
+  abstract: string;
+  authors: string[];
+  year: number | null;
+  venue: string;
+  url: string;
+  rights: string;
+  last_checked: string;
+  relevance: number;
+  evidence: "sourced";
+};
+
+export type PatentLinkouts = {
+  googlePatents: string;
+  patentscope: string;
+  espacenet: string;
+};
+
+export type PatentItem = {
+  id: string;
+  type: "patent";
+  source: "Google Patents";
+  publication_number: string;
+  title: string;
+  abstract: string;
+  inventors: string[];
+  assignee: string | null;
+  dates: { priority: string | null; filing: string | null; publication: string | null; grant: string | null };
+  classifications: { ipc: string[]; cpc: string[] };
+  url: string;
+  linkouts: PatentLinkouts;
+  rights: string;
+  last_checked: string;
+  relevance: number;
+  evidence: "sourced";
+};
+
+const UA = { Accept: "application/json", "User-Agent": "Innovator research studio" };
+const NOW = () => new Date().toISOString();
+
+export function clean(value: unknown, max = 300): string {
+  return typeof value === "string" ? value.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, max) : "";
+}
+
+function stripHtml(value: string): string {
+  return value.replace(/<[^>]*>/g, " ").replace(/&hellip;|&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+}
+
+function relevanceFor(index: number): number {
+  return Math.max(0.5, Math.round((1 - index * 0.05) * 100) / 100);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+type FetchOutcome = { ok: boolean; status?: number; error?: string; text: string };
+
+async function fetchText(url: URL | string, timeoutMs = 9000, attempt = 0, maxAttempts = 2): Promise<FetchOutcome> {
+  try {
+    const response = await fetch(url, { headers: UA, signal: AbortSignal.timeout(timeoutMs) });
+    const text = await response.text();
+    if (!response.ok) {
+      if ((response.status === 429 || response.status >= 500) && attempt + 1 < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        return fetchText(url, timeoutMs, attempt + 1, maxAttempts);
+      }
+      return { ok: false, status: response.status, error: `upstream HTTP ${response.status}`, text: "" };
+    }
+    return { ok: true, status: response.status, text };
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : String(cause);
+    console.log("unified-search fetch error", message, String(url).slice(0, 140));
+    if (attempt + 1 < maxAttempts) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return fetchText(url, timeoutMs, attempt + 1, maxAttempts);
+    }
+    return { ok: false, error: message, text: "" };
+  }
+}
+
+function parseJson(text: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function reconstructAbstract(index: unknown, max = 1400): string {
+  if (!isRecord(index)) return "";
+  const positions: Array<[number, string]> = [];
+  for (const [word, places] of Object.entries(index)) {
+    if (!Array.isArray(places)) continue;
+    for (const place of places) if (typeof place === "number") positions.push([place, word]);
+  }
+  positions.sort((a, b) => a[0] - b[0]);
+  return positions.map(([, word]) => word).join(" ").slice(0, max);
+}
+
+/* ---------------- papers ---------------- */
+
+async function openAlex(query: string): Promise<{ items: PaperItem[]; status: SourceStatus }> {
+  const url = new URL("https://api.openalex.org/works");
+  url.searchParams.set("search", query);
+  url.searchParams.set("per-page", "6");
+  url.searchParams.set("select", "id,title,publication_year,authorships,primary_location,doi,cited_by_count,abstract_inverted_index");
+  // Optional free key (email registration, no payment) raises the shared
+  // daily budget 10x. Without it the shared keyless budget can be exhausted
+  // (HTTP 429) — that is reported, not hidden. TODO: set OPENALEX_API_KEY.
+  const key = process.env.OPENALEX_API_KEY;
+  if (key) url.searchParams.set("api_key", key);
+  const out = await fetchText(url);
+  if (!out.ok) {
+    console.log("unified-search OpenAlex failed", out.status ?? "", out.error ?? "");
+    return { items: [], status: { source: "OpenAlex", ok: false, status: out.status, error: out.error ?? "OpenAlex request failed", count: 0 } };
+  }
+  const payload = parseJson(out.text);
+  const rows = Array.isArray(payload?.results) ? (payload.results as Array<Record<string, unknown>>) : [];
+  const items = rows.flatMap((row, index) => {
+    const location = isRecord(row.primary_location) ? row.primary_location : null;
+    const source = location && isRecord(location.source) ? location.source : null;
+    const authorships = Array.isArray(row.authorships) ? row.authorships : [];
+    const authors = authorships.slice(0, 4).map((item) => {
+      const rec = isRecord(item) ? item : null;
+      const author = rec && isRecord(rec.author) ? rec.author : null;
+      return clean(author?.display_name, 120);
+    }).filter(Boolean);
+    const title = clean(row.title, 300);
+    const urlValue = clean(location?.landing_page_url || row.id, 500);
+    if (!title || !urlValue) return [];
+    const doi = clean(row.doi, 200).replace("https://doi.org/", "");
+    return [{
+      id: clean(row.id, 300) || urlValue, type: "paper" as const, source: "OpenAlex",
+      doi: doi || null, title, abstract: reconstructAbstract(row.abstract_inverted_index),
+      authors, year: typeof row.publication_year === "number" ? row.publication_year : null,
+      venue: clean(source?.display_name || "OpenAlex record", 160), url: urlValue,
+      rights: "CC0 metadata (OpenAlex)", last_checked: NOW(), relevance: relevanceFor(index), evidence: "sourced" as const,
+    }];
+  });
+  return { items, status: { source: "OpenAlex", ok: true, status: out.status, count: items.length } };
+}
+
+async function crossref(query: string): Promise<{ items: PaperItem[]; status: SourceStatus }> {
+  const url = new URL("https://api.crossref.org/works");
+  url.searchParams.set("query", query);
+  url.searchParams.set("rows", "6");
+  url.searchParams.set("select", "DOI,title,author,published,container-title,URL,abstract");
+  url.searchParams.set("mailto", "research@innovator.local");
+  const out = await fetchText(url);
+  if (!out.ok) {
+    console.log("unified-search Crossref failed", out.status ?? "", out.error ?? "");
+    return { items: [], status: { source: "Crossref", ok: false, status: out.status, error: out.error ?? "Crossref request failed", count: 0 } };
+  }
+  const payload = parseJson(out.text);
+  const message = isRecord(payload?.message) ? payload.message : null;
+  const rows = message && Array.isArray(message.items) ? (message.items as Array<Record<string, unknown>>) : [];
+  const items = rows.flatMap((row, index) => {
+    const titles = Array.isArray(row.title) ? row.title : [];
+    const title = clean(titles[0], 300);
+    const authors = Array.isArray(row.author) ? row.author.slice(0, 4).map((item) => {
+      const author = isRecord(item) ? item : null;
+      return clean(`${author?.given || ""} ${author?.family || ""}`.trim(), 120);
+    }).filter(Boolean) : [];
+    const date = isRecord(row.published) ? row.published : undefined;
+    const parts = date && Array.isArray(date["date-parts"]) ? (date["date-parts"] as unknown[]) : [];
+    const year = Array.isArray(parts[0]) && typeof parts[0][0] === "number" ? (parts[0][0] as number) : null;
+    const doi = clean(row.DOI, 200);
+    const urlValue = clean(row.URL || (doi ? `https://doi.org/${doi}` : ""), 500);
+    if (!title || !urlValue) return [];
+    return [{
+      id: doi || urlValue, type: "paper" as const, source: "Crossref", doi: doi || null, title,
+      abstract: clean(row.abstract, 1400), authors, year,
+      venue: clean(Array.isArray(row["container-title"]) ? row["container-title"][0] : "Crossref record", 160),
+      url: urlValue, rights: "Crossref metadata", last_checked: NOW(), relevance: relevanceFor(index), evidence: "sourced" as const,
+    }];
+  });
+  return { items, status: { source: "Crossref", ok: true, status: out.status, count: items.length } };
+}
+
+async function europePmc(query: string): Promise<{ items: PaperItem[]; status: SourceStatus }> {
+  const url = new URL("https://www.ebi.ac.uk/europepmc/webservices/rest/search");
+  url.searchParams.set("query", query);
+  url.searchParams.set("format", "json");
+  url.searchParams.set("pageSize", "6");
+  url.searchParams.set("resultType", "core");
+  const out = await fetchText(url, 12000);
+  if (!out.ok) {
+    console.log("unified-search Europe PMC failed", out.status ?? "", out.error ?? "");
+    return { items: [], status: { source: "Europe PMC", ok: false, status: out.status, error: out.error ?? "Europe PMC request failed", count: 0 } };
+  }
+  const payload = parseJson(out.text);
+  const list = isRecord(payload?.resultList) ? payload.resultList : null;
+  const rows = list && Array.isArray(list.result) ? (list.result as Array<Record<string, unknown>>) : [];
+  const items = rows.flatMap((row, index) => {
+    const title = clean(row.title, 300);
+    const doi = clean(row.doi, 200);
+    const pmid = clean(row.pmid, 100);
+    const urlValue = clean(row.fullTextUrlList && isRecord(row.fullTextUrlList) && Array.isArray(row.fullTextUrlList.fullTextUrl)
+      ? (row.fullTextUrlList.fullTextUrl as Array<Record<string, unknown>>)[0]?.url
+      : doi ? `https://doi.org/${doi}` : pmid ? `https://pubmed.ncbi.nlm.nih.gov/${pmid}/` : "", 500);
+    if (!title || !urlValue) return [];
+    const journal = isRecord(row.journalInfo) ? row.journalInfo : null;
+    const journalTitle = journal && isRecord(journal.journal) ? journal.journal : null;
+    return [{
+      id: doi || pmid || urlValue, type: "paper" as const, source: "Europe PMC", doi: doi || null, title,
+      abstract: clean(row.abstractText, 1400),
+      authors: clean(row.authorString, 400).split(/,\s*/).filter(Boolean).slice(0, 4),
+      year: typeof row.pubYear === "string" ? Number.parseInt(row.pubYear, 10) || null : null,
+      venue: clean(journalTitle?.title || journalTitle?.isoabbreviation || "Europe PMC record", 160),
+      url: urlValue, rights: clean(row.isOpenAccess === "Y" ? "Open access" : "Europe PMC metadata", 120),
+      last_checked: NOW(), relevance: relevanceFor(index), evidence: "sourced" as const,
+    }];
+  });
+  return { items, status: { source: "Europe PMC", ok: true, status: out.status, count: items.length } };
+}
+
+async function pubmed(query: string): Promise<{ items: PaperItem[]; status: SourceStatus }> {
+  const searchUrl = new URL("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi");
+  searchUrl.searchParams.set("db", "pubmed");
+  searchUrl.searchParams.set("term", query);
+  searchUrl.searchParams.set("retmode", "json");
+  searchUrl.searchParams.set("retmax", "5");
+  searchUrl.searchParams.set("tool", "innovator");
+  searchUrl.searchParams.set("email", "research@innovator.local");
+  const search = await fetchText(searchUrl);
+  if (!search.ok) {
+    console.log("unified-search PubMed esearch failed", search.status ?? "", search.error ?? "");
+    return { items: [], status: { source: "PubMed", ok: false, status: search.status, error: search.error ?? "PubMed search failed", count: 0 } };
+  }
+  const payload = parseJson(search.text);
+  const result = isRecord(payload?.esearchresult) ? payload.esearchresult : null;
+  const ids = result && Array.isArray(result.idlist) ? (result.idlist as unknown[]).map(String).filter(Boolean) : [];
+  if (ids.length === 0) return { items: [], status: { source: "PubMed", ok: true, status: search.status, count: 0 } };
+  const summaryUrl = new URL("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi");
+  summaryUrl.searchParams.set("db", "pubmed");
+  summaryUrl.searchParams.set("id", ids.join(","));
+  summaryUrl.searchParams.set("retmode", "json");
+  const summary = await fetchText(summaryUrl);
+  if (!summary.ok) {
+    console.log("unified-search PubMed esummary failed", summary.status ?? "", summary.error ?? "");
+    return { items: [], status: { source: "PubMed", ok: false, status: summary.status, error: summary.error ?? "PubMed summary failed", count: 0 } };
+  }
+  const summaryPayload = parseJson(summary.text);
+  const resultObj = isRecord(summaryPayload?.result) ? summaryPayload.result : null;
+  const items = ids.flatMap((id, index) => {
+    const row = resultObj && isRecord(resultObj[id]) ? (resultObj[id] as Record<string, unknown>) : null;
+    if (!row) return [];
+    const title = clean(row.title, 300);
+    const urlValue = `https://pubmed.ncbi.nlm.nih.gov/${id}/`;
+    if (!title) return [];
+    const authors = Array.isArray(row.authors) ? row.authors.slice(0, 4).map((item) => clean(isRecord(item) ? item.name : "", 120)).filter(Boolean) : [];
+    const pubdate = clean(row.pubdate, 20);
+    const year = /^\d{4}/.test(pubdate) ? Number.parseInt(pubdate.slice(0, 4), 10) : null;
+    return [{
+      id, type: "paper" as const, source: "PubMed", doi: clean(row.doi, 200) || null, title, abstract: "",
+      authors, year, venue: clean(row.fulljournalname, 160), url: urlValue,
+      rights: "PubMed metadata (NCBI)", last_checked: NOW(), relevance: relevanceFor(index), evidence: "sourced" as const,
+    }];
+  });
+  return { items, status: { source: "PubMed", ok: true, status: summary.status, count: items.length } };
+}
+
+async function semanticScholar(query: string): Promise<{ items: PaperItem[]; status: SourceStatus }> {
+  const url = new URL("https://api.semanticscholar.org/graph/v1/paper/search");
+  url.searchParams.set("query", query);
+  url.searchParams.set("limit", "6");
+  url.searchParams.set("fields", "title,abstract,authors,year,venue,externalIds,url,citationCount");
+  const out = await fetchText(url);
+  if (!out.ok) {
+    // Unauthenticated Semantic Scholar shares one global quota and is
+    // routinely 429 on shared IPs; the free key is Gmail-gated, so this
+    // source is best-effort until an institutional key exists.
+    console.log("unified-search Semantic Scholar failed", out.status ?? "", out.error ?? "");
+    return { items: [], status: { source: "Semantic Scholar", ok: false, status: out.status, error: out.error ?? "Semantic Scholar request failed", count: 0 } };
+  }
+  const payload = parseJson(out.text);
+  const rows = Array.isArray(payload?.data) ? (payload.data as Array<Record<string, unknown>>) : [];
+  const items = rows.flatMap((row, index) => {
+    const title = clean(row.title, 300);
+    const external = isRecord(row.externalIds) ? row.externalIds : null;
+    const doi = clean(external?.DOI, 200);
+    const urlValue = clean(row.url || (doi ? `https://doi.org/${doi}` : ""), 500);
+    if (!title || !urlValue) return [];
+    return [{
+      id: clean(row.paperId, 200) || urlValue, type: "paper" as const, source: "Semantic Scholar",
+      doi: doi || null, title, abstract: clean(row.abstract, 1400),
+      authors: Array.isArray(row.authors) ? row.authors.slice(0, 4).map((item) => clean(isRecord(item) ? item.name : "", 120)).filter(Boolean) : [],
+      year: typeof row.year === "number" ? row.year : null, venue: clean(row.venue || "Semantic Scholar record", 160),
+      url: urlValue, rights: "Semantic Scholar metadata", last_checked: NOW(), relevance: relevanceFor(index), evidence: "sourced" as const,
+    }];
+  });
+  return { items, status: { source: "Semantic Scholar", ok: true, status: out.status, count: items.length } };
+}
+
+export function parseArxivXml(xml: string): Array<{ title: string; summary: string; authors: string[]; published: string; id: string }> {
+  const entries: Array<{ title: string; summary: string; authors: string[]; published: string; id: string }> = [];
+  for (const match of xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)) {
+    const body = match[1];
+    const pick = (tag: string): string => {
+      const found = body.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`));
+      return found ? found[1].replace(/\s+/g, " ").trim() : "";
+    };
+    const authors = [...body.matchAll(/<author>\s*<name>([\s\S]*?)<\/name>/g)].map((a) => a[1].replace(/\s+/g, " ").trim()).filter(Boolean);
+    const id = pick("id");
+    const title = pick("title");
+    if (!title || !id) continue;
+    entries.push({ title, summary: pick("summary"), authors, published: pick("published"), id });
+  }
+  return entries;
+}
+
+let lastArxivAt = 0;
+async function arxiv(query: string): Promise<{ items: PaperItem[]; status: SourceStatus }> {
+  // arXiv allows 1 request per 3 seconds across all machines sharing an IP.
+  const wait = Math.max(0, 3500 - (Date.now() - lastArxivAt));
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+  lastArxivAt = Date.now();
+  const url = new URL("https://export.arxiv.org/api/query");
+  url.searchParams.set("search_query", `all:${query}`);
+  url.searchParams.set("max_results", "6");
+  url.searchParams.set("sortBy", "relevance");
+  // arXiv is slow and rate-limited (1 req/3s per IP): one attempt only,
+  // 12s cap — it is best-effort and must never hold up the whole search.
+  const out = await fetchText(url, 12000, 0, 1);
+  if (!out.ok) {
+    console.log("unified-search arXiv failed", out.status ?? "", out.error ?? "");
+    return { items: [], status: { source: "arXiv", ok: false, status: out.status, error: out.error ?? "arXiv request failed", count: 0 } };
+  }
+  const entries = parseArxivXml(out.text);
+  const items = entries.map((entry, index) => {
+    const year = /^\d{4}/.test(entry.published) ? Number.parseInt(entry.published.slice(0, 4), 10) : null;
+    return {
+      id: entry.id, type: "paper" as const, source: "arXiv", doi: null, title: clean(entry.title, 300),
+      abstract: clean(entry.summary, 1400), authors: entry.authors.slice(0, 4), year, venue: "arXiv preprint",
+      url: entry.id, rights: "arXiv preprint (CC / arXiv licence)", last_checked: NOW(), relevance: relevanceFor(index), evidence: "sourced" as const,
+    };
+  });
+  return { items, status: { source: "arXiv", ok: true, status: out.status, count: items.length } };
+}
+
+async function core(query: string): Promise<{ items: PaperItem[]; status: SourceStatus }> {
+  const url = new URL("https://api.core.ac.uk/v3/search/works/");
+  url.searchParams.set("q", query);
+  url.searchParams.set("pageSize", "6");
+  // Optional free key (email registration) unlocks full text; metadata
+  // search works without one. TODO: set CORE_API_KEY.
+  const out = await fetchText(url);
+  if (!out.ok) {
+    console.log("unified-search CORE failed", out.status ?? "", out.error ?? "");
+    return { items: [], status: { source: "CORE", ok: false, status: out.status, error: out.error ?? "CORE request failed", count: 0 } };
+  }
+  const payload = parseJson(out.text);
+  const rows = Array.isArray(payload?.results) ? (payload.results as Array<Record<string, unknown>>) : [];
+  const items = rows.flatMap((row, index) => {
+    const title = clean(row.title, 300);
+    const doi = clean(row.doi, 200);
+    const urlValue = clean(row.downloadUrl || row.fullText || (doi ? `https://doi.org/${doi}` : ""), 500);
+    if (!title || !urlValue) return [];
+    const published = clean(row.publishedDate, 20);
+    return [{
+      id: doi || clean(row.id, 200) || urlValue, type: "paper" as const, source: "CORE", doi: doi || null, title,
+      abstract: clean(row.abstract, 1400),
+      authors: Array.isArray(row.authors) ? row.authors.slice(0, 4).map((item) => clean(isRecord(item) ? item.name : "", 120)).filter(Boolean) : [],
+      year: /^\d{4}/.test(published) ? Number.parseInt(published.slice(0, 4), 10) : null,
+      venue: clean(row.publisher || "CORE record", 160), url: urlValue,
+      rights: "CORE open-access metadata", last_checked: NOW(), relevance: relevanceFor(index), evidence: "sourced" as const,
+    }];
+  });
+  return { items, status: { source: "CORE", ok: true, status: out.status, count: items.length } };
+}
+
+/* ---------------- patents ---------------- */
+
+export function buildPatentLinkouts(publicationNumber: string): PatentLinkouts {
+  const bare = publicationNumber.replace(/[/\s]/g, "");
+  return {
+    googlePatents: `https://patents.google.com/patent/${bare}/en`,
+    // PATENTSCOPE detail link-out only (human link). Programmatic
+    // PATENTSCOPE search is a fee-based SOAP service — never scraped.
+    patentscope: `https://patentscope.wipo.int/search/en/detail.jsf?docId=${encodeURIComponent(bare)}`,
+    // Espacenet has no API; this is a human search link-out per result.
+    espacenet: `https://worldwide.espacenet.com/patent/search?q=${encodeURIComponent(publicationNumber)}`,
+  };
+}
+
+export function parseGooglePatents(payload: Record<string, unknown>): PatentItem[] {
+  const results = isRecord(payload.results) ? payload.results : null;
+  const clusters = results && Array.isArray(results.cluster) ? (results.cluster as Array<Record<string, unknown>>) : [];
+  const items: PatentItem[] = [];
+  for (const cluster of clusters) {
+    const rows = Array.isArray(cluster.result) ? (cluster.result as Array<Record<string, unknown>>) : [];
+    for (const row of rows) {
+      const patent = isRecord(row.patent) ? row.patent : null;
+      if (!patent) continue;
+      const publicationNumber = clean(patent.publication_number, 100);
+      const title = stripHtml(clean(patent.title, 300));
+      if (!publicationNumber || !title) continue;
+      const inventor = clean(patent.inventor, 200);
+      items.push({
+        id: publicationNumber, type: "patent", source: "Google Patents", publication_number: publicationNumber,
+        title, abstract: stripHtml(clean(patent.snippet, 1400)),
+        inventors: inventor ? [inventor] : [], assignee: clean(patent.assignee, 200) || null,
+        dates: {
+          priority: clean(patent.priority_date, 20) || null,
+          filing: clean(patent.filing_date, 20) || null,
+          publication: clean(patent.publication_date, 20) || null,
+          grant: clean(patent.grant_date, 20) || null,
+        },
+        classifications: { ipc: [], cpc: [] },
+        url: `https://patents.google.com/patent/${publicationNumber}/en`,
+        linkouts: buildPatentLinkouts(publicationNumber),
+        rights: "Google Patents record (undocumented public endpoint — best-effort, cached)",
+        last_checked: NOW(), relevance: relevanceFor(items.length), evidence: "sourced",
+      });
+    }
+  }
+  return items;
+}
+
+// Google Patents XHR cache: best-effort source, never the sole dependency.
+// 10-minute TTL, max 50 queries, in-memory only (no PII, query text only).
+const patentsCache = new Map<string, { at: number; items: PatentItem[] }>();
+const PATENTS_CACHE_TTL_MS = 10 * 60 * 1000;
+
+async function googlePatents(query: string): Promise<{ items: PatentItem[]; status: SourceStatus }> {
+  const key = query.toLowerCase().trim();
+  const cached = patentsCache.get(key);
+  if (cached && Date.now() - cached.at < PATENTS_CACHE_TTL_MS) {
+    return { items: cached.items, status: { source: "Google Patents", ok: true, count: cached.items.length, error: "served from 10-minute cache" } };
+  }
+  const url = new URL("https://patents.google.com/xhr/query");
+  url.searchParams.set("url", `q=${query}`);
+  const out = await fetchText(url, 12000);
+  if (!out.ok) {
+    console.log("unified-search Google Patents failed", out.status ?? "", out.error ?? "");
+    return { items: [], status: { source: "Google Patents", ok: false, status: out.status, error: out.error ?? "Google Patents request failed", count: 0 } };
+  }
+  const payload = parseJson(out.text);
+  if (!payload) {
+    return { items: [], status: { source: "Google Patents", ok: false, error: "Google Patents returned unparsable data", count: 0 } };
+  }
+  const items = parseGooglePatents(payload).slice(0, 8);
+  patentsCache.set(key, { at: Date.now(), items });
+  if (patentsCache.size > 50) patentsCache.delete(patentsCache.keys().next().value as string);
+  return { items, status: { source: "Google Patents", ok: true, status: out.status, count: items.length } };
+}
+
+/* ---- free-key gated patent stubs (NOT called until keys exist) ---- */
+
+export function epoOpsStatus(): SourceStatus {
+  // TODO (Mina — free registration, no payment): register at
+  // https://developers.epo.org/home-page → define an app → consumer key +
+  // secret → set EPO_OPS_CONSUMER_KEY / EPO_OPS_CONSUMER_SECRET.
+  // Free as a non-paying user up to 4 GB/week; above that €2,800/year.
+  if (!process.env.EPO_OPS_CONSUMER_KEY || !process.env.EPO_OPS_CONSUMER_SECRET) {
+    return { source: "EPO OPS", ok: false, error: "not_configured: free key not registered yet — https://developers.epo.org/home-page", count: 0 };
+  }
+  return { source: "EPO OPS", ok: false, error: "not_implemented: credentials present but the OPS client is not built yet (Piece 1 stub)", count: 0 };
+}
+
+export function usptoStatus(): SourceStatus {
+  // TODO (Mina — free registration, no payment): register at
+  // https://account.uspto.gov/api-manager/ → key as X-Api-Key.
+  // Free, ~45 req/min. Successor to the discontinued PatentsView API.
+  if (!process.env.USPTO_API_KEY) {
+    return { source: "USPTO PatentSearch", ok: false, error: "not_configured: free key not registered yet — https://account.uspto.gov/api-manager/", count: 0 };
+  }
+  return { source: "USPTO PatentSearch", ok: false, error: "not_implemented: key present but the PatentSearch client is not built yet (Piece 1 stub)", count: 0 };
+}
+
+/* ---------------- combined search ---------------- */
+
+export function dedupePapers(items: PaperItem[]): PaperItem[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const key = (item.doi || item.title).toLowerCase().trim();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export function dedupePatents(items: PatentItem[]): PatentItem[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const key = item.publication_number.toLowerCase().trim();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export async function searchPapers(query: string): Promise<{ papers: PaperItem[]; statuses: SourceStatus[] }> {
+  const papers: PaperItem[] = [];
+  const statuses: SourceStatus[] = [];
+  const jobs = [openAlex(query), crossref(query), europePmc(query), pubmed(query), semanticScholar(query), arxiv(query), core(query)].map(
+    async (job) => {
+      try {
+        const result = await job;
+        papers.push(...result.items);
+        statuses.push(result.status);
+      } catch (cause) {
+        statuses.push({ source: "unknown", ok: false, error: cause instanceof Error ? cause.message : String(cause), count: 0 });
+      }
+    },
+  );
+  // Hard 20s cap: return whatever succeeded so far instead of holding the
+  // whole search hostage to one slow index. A 503 is only returned when
+  // NOTHING succeeded (handled by the route).
+  await Promise.race([Promise.allSettled(jobs), new Promise((resolve) => setTimeout(resolve, 20000))]);
+  return { papers: dedupePapers(papers).slice(0, 14), statuses };
+}
+
+export async function searchPatents(query: string): Promise<{ patents: PatentItem[]; statuses: SourceStatus[] }> {
+  const patents: PatentItem[] = [];
+  const statuses: SourceStatus[] = [epoOpsStatus(), usptoStatus()];
+  const jobs = [googlePatents(query)].map(async (job) => {
+    try {
+      const result = await job;
+      patents.push(...result.items);
+      statuses.unshift(result.status);
+    } catch (cause) {
+      statuses.unshift({ source: "Google Patents", ok: false, error: cause instanceof Error ? cause.message : String(cause), count: 0 });
+    }
+  });
+  await Promise.race([Promise.allSettled(jobs), new Promise((resolve) => setTimeout(resolve, 15000))]);
+  return { patents: dedupePatents(patents).slice(0, 8), statuses };
+}
