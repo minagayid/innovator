@@ -18,6 +18,6 @@ Endpoint: `https://project-ai-gateway.minagayid.workers.dev/v1/chat/completions`
 
 ## Innovator disclosure API
 
-Send `POST /api/disclosure` to Innovator with JSON such as `{"notes":"A synthetic design brief","cloudflareConsent":true}` after the caller explicitly opts in to Cloudflare. This selects the free Cloudflare gateway regardless of the deployment's configured provider preference. Send one provider choice per request.
+Send `POST /api/disclosure?provider=cloudflare` to Innovator with JSON such as `{"notes":"A synthetic design brief","cloudflareConsent":true}` after the caller explicitly opts in to Cloudflare. This selects the free Cloudflare gateway regardless of the deployment's configured provider preference. The Vercel container uses Node for the outbound connection. Send one provider choice per request.
 
 Check `provenance.provider` and `mode` in the response. `cloudflare-free-live` confirms a model produced the draft. `demo-fallback` indicates the request returned a deterministic scaffold because the gateway could not supply a draft.

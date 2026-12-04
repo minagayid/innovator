@@ -130,7 +130,7 @@ export async function readBoundedProviderResponse(response: Response): Promise<s
   return new TextDecoder().decode(bytes);
 }
 
-export async function readBoundedBody(request: Request): Promise<string> {
+export async function readBoundedBody(request: Pick<Request, "headers" | "body">): Promise<string> {
   const declaredLength = Number(request.headers.get("content-length"));
   if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
     throw new RequestBodyTooLargeError();

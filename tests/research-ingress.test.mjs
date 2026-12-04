@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Readable } from "node:stream";
 import test from "node:test";
 import { researchPreview, researchPreviewHandlers } from "../build/research-preview-plugin.ts";
 
@@ -64,4 +65,47 @@ test("node ingress passes non-search paths through and rejects empty queries wit
     if (prior === undefined) delete process.env.INNOVATOR_NODE_RESEARCH;
     else process.env.INNOVATOR_NODE_RESEARCH = prior;
   }
+});
+
+test("the Node disclosure route requires consent and returns Cloudflare provenance", async (t) => {
+  const prior = process.env.INNOVATOR_NODE_RESEARCH;
+  process.env.INNOVATOR_NODE_RESEARCH = "1";
+  t.after(() => {
+    if (prior === undefined) delete process.env.INNOVATOR_NODE_RESEARCH;
+    else process.env.INNOVATOR_NODE_RESEARCH = prior;
+  });
+  const gateway = t.mock.method(globalThis, "fetch", async (url, { headers, body }) => {
+    assert.equal(url, "https://project-ai-gateway.minagayid.workers.dev/v1/chat/completions");
+    assert.equal(headers.Origin, "https://innovator-proxy.vercel.app");
+    assert.equal(JSON.parse(body).project, "innovator");
+    assert.equal(JSON.parse(body).consent, true);
+    return Response.json({ choices: [{ message: { content: "A synthetic draft." } }] });
+  });
+  const server = fakeServer();
+  researchPreview().configurePreviewServer(server);
+  const [middleware] = server.captured;
+  let delegated = false;
+  await middleware({ url: "/api/disclosure", method: "POST" }, fakeResponse(), () => { delegated = true; });
+  assert.equal(delegated, true);
+
+  async function send(flags) {
+    const body = Buffer.from(JSON.stringify({ notes: "A test design brief", ...flags }));
+    const request = Object.assign(Readable.from([body]), {
+      url: "/api/disclosure?provider=cloudflare",
+      method: "POST",
+      headers: { "content-length": String(body.byteLength) },
+    });
+    const response = fakeResponse();
+    await middleware(request, response, () => { throw new Error("Cloudflare disclosure was not routed through Node"); });
+    return response;
+  }
+
+  assert.equal((await send({})).statusCode, 400);
+  assert.equal(gateway.mock.callCount(), 0);
+  const response = await send({ cloudflareConsent: true });
+  assert.equal(response.statusCode, 200);
+  const result = JSON.parse(response.body);
+  assert.equal(result.mode, "cloudflare-free-live");
+  assert.equal(result.provenance.provider, "Cloudflare Workers AI");
+  assert.equal(gateway.mock.callCount(), 1);
 });
