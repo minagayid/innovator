@@ -3,7 +3,7 @@ import { access, readFile } from "node:fs/promises";
 import test from "node:test";
 import { LOCALES, stringsFor } from "../app/lib/i18n.ts";
 
-const LOCALE_CODES = ["en", "ar", "es", "de", "ru"];
+const LOCALE_CODES = ["en", "ar", "es", "de", "ru", "zh", "hi"];
 
 test("homepage is a ChatGPT-style shell: sidebar, one text bar, one language dropdown", async () => {
   const [page, sidebar, logo, css] = await Promise.all([
@@ -66,8 +66,8 @@ test("homepage is a ChatGPT-style shell: sidebar, one text bar, one language dro
   assert.match(css, /@media \(max-width: 860px\)/);
 });
 
-test("sidebar strings exist in all five languages", () => {
-  assert.equal(LOCALES.length, 5);
+test("sidebar strings exist in all seven languages", () => {
+  assert.equal(LOCALES.length, 7);
   for (const code of LOCALE_CODES) {
     const t = stringsFor(code);
     for (const key of [
@@ -80,4 +80,69 @@ test("sidebar strings exist in all five languages", () => {
     }
   }
   assert.equal(stringsFor("en").placeholder, "Describe an issue or an idea you have");
+});
+
+test("Chinese and Hindi are fully translated — no English fallback", () => {
+  // Every key in the Strings type must exist for zh and hi and must not
+  // be the English text (the type system enforces presence; this test
+  // enforces that the value is a real translation, not a copy of en).
+  const enKeys = Object.keys(stringsFor("en"));
+  assert.ok(enKeys.length > 30, `expected 30+ UI keys, got ${enKeys.length}`);
+  for (const code of ["zh", "hi"]) {
+    const t = stringsFor(code);
+    for (const key of enKeys) {
+      assert.ok(t[key] && t[key].length > 0, `${code}.${key} must be a non-empty string`);
+      assert.notEqual(t[key], stringsFor("en")[key], `${code}.${key} must not fall back to English`);
+    }
+  }
+  assert.equal(stringsFor("zh").greeting, "今天你要发明什么？");
+  assert.equal(stringsFor("hi").greeting, "आज आप क्या आविष्कार करेंगे?");
+  assert.equal(stringsFor("zh").placeholder, "描述一个你遇到的问题或想法");
+  assert.equal(stringsFor("hi").placeholder, "अपनी कोई समस्या या विचार बताइए");
+  assert.equal(stringsFor("zh").send, "搜索");
+  assert.equal(stringsFor("hi").send, "खोजें");
+  assert.equal(stringsFor("zh").newChat, "新建对话");
+  assert.equal(stringsFor("hi").newChat, "नई चैट");
+  assert.equal(stringsFor("zh").studio, "Innovator 工作室");
+  assert.equal(stringsFor("hi").studio, "Innovator स्टूडियो");
+  // The dropdown lists all seven languages.
+  assert.deepEqual(LOCALES.map((entry) => entry.code), ["en", "ar", "es", "de", "ru", "zh", "hi"]);
+  assert.deepEqual(LOCALES.map((entry) => entry.label), ["English", "العربية", "Español", "Deutsch", "Русский", "中文", "हिन्दी"]);
+  assert.equal(LOCALES.find((entry) => entry.code === "zh").speechLang, "zh-CN");
+  assert.equal(LOCALES.find((entry) => entry.code === "hi").speechLang, "hi-IN");
+});
+
+test("mobile layout: sidebar closed by default, content full width, no squeeze", async () => {
+  const [page, css, globals] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/page.module.css", import.meta.url), "utf8"),
+    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+  ]);
+
+  // Sidebar starts closed on every load (state default false).
+  assert.match(page, /const \[sidebarOpen, setSidebarOpen\] = useState\(false\)/);
+
+  // The 860px block must stack the shell vertically: the topbar is a
+  // full-width bar on top, never a full-height flex column item on the
+  // left (that was the bug in Mina's phone screenshot — the shell is a
+  // row flexbox, and a display:flex topbar became a left strip that
+  // squeezed the content into the right half).
+  const mobileBlock = css.slice(css.indexOf("@media (max-width: 860px)"));
+  assert.match(mobileBlock, /\.shell\s*\{\s*flex-direction: column;/);
+  assert.match(mobileBlock, /\.topbar\s*\{[^}]*width: 100%;/);
+
+  // Closed sidebar must not occupy layout space at all; open it is a
+  // fixed overlay over the content with the backdrop beneath it.
+  assert.match(mobileBlock, /\.sidebar\s*\{[^}]*display: none;/);
+  assert.match(mobileBlock, /\.sidebarOpen\s*\{\s*display: flex; transform: translateX\(0\);/);
+
+  // Greeting fits on one or two lines on a phone, never one word per line.
+  assert.match(mobileBlock, /\.greeting\s*\{[^}]*font-size: clamp\(22px, 6\.8vw, 28px\)/);
+
+  // Composer is full width on mobile; input never shrinks below usable.
+  assert.match(mobileBlock, /\.composer\s*\{\s*width: 100%;/);
+  assert.match(mobileBlock, /\.composerBox\s*\{\s*min-width: 0;/);
+
+  // No horizontal overflow anywhere on mobile.
+  assert.match(globals, /overflow-x: clip;/);
 });

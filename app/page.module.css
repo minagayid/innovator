@@ -351,6 +351,9 @@
   .metaGrid { grid-template-columns: 1fr; }
   .researchForm { flex-direction: column; }
   .panel { padding: 20px 18px; }
+  /* Results must never force horizontal overflow on a phone. */
+  .result { flex-direction: column; gap: 8px; }
+  .result a { white-space: normal; }
 }
 
 /* ---------- Piece 2 — simple front door ---------- */
@@ -480,25 +483,42 @@
 .langOptionActive { color: var(--ink); background: rgba(163, 230, 53, 0.12); }
 
 @media (max-width: 860px) {
+  /* Root fix for the broken phone layout: the shell is a row flexbox, so
+     when .topbar became display:flex it rendered as a full-height flex
+     COLUMN ITEM on the left (hamburger + logo vertically centred) and
+     squeezed .content into the right half. Column direction puts the
+     topbar full-width on top and the content full-width below it. */
+  .shell { flex-direction: column; }
   .topbar {
-    display: flex; align-items: center; gap: 12px;
+    display: flex; flex: none; width: 100%; align-items: center; gap: 12px;
     position: sticky; top: 0; z-index: 55;
     padding: 10px 14px;
     background: rgba(4, 7, 13, 0.9);
     backdrop-filter: blur(14px);
     border-bottom: 1px solid var(--line);
   }
+  /* Sidebar is CLOSED by default on mobile: display:none guarantees it
+     can never occupy layout space or cause horizontal overflow while
+     closed. When open it is a full-height overlay sliding over the
+     content, with the backdrop underneath it. */
   .sidebar {
+    display: none;
     position: fixed; left: 0; top: 0; bottom: 0; z-index: 80;
     transform: translateX(-105%);
     transition: transform 0.25s ease;
     box-shadow: 0 0 60px rgba(0, 0, 0, 0.5);
   }
-  .sidebarOpen { transform: translateX(0); }
+  .sidebarOpen { display: flex; transform: translateX(0); }
   .sidebarClose { display: grid; place-items: center; }
   .sidebarBackdrop {
     display: block; position: fixed; inset: 0; z-index: 75;
     border: 0; background: rgba(2, 4, 8, 0.6); cursor: pointer;
   }
   .frontDoorCenter { min-height: calc(100vh - 260px); padding: 24px 0; }
+  /* Greeting must fit on one or two lines on a phone, never one word
+     per line. */
+  .greeting { font-size: clamp(22px, 6.8vw, 28px); line-height: 1.18; }
+  .composer { width: 100%; }
+  .composerBox { min-width: 0; }
+  .composerInput { min-width: 0; }
 }
