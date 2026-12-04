@@ -140,7 +140,8 @@ async function openAlex(query: string): Promise<{ items: PaperItem[]; status: So
   url.searchParams.set("select", "id,title,publication_year,authorships,primary_location,doi,cited_by_count,abstract_inverted_index");
   // Optional free key (email registration, no payment) raises the shared
   // daily budget 10x. Without it the shared keyless budget can be exhausted
-  // (HTTP 429) — that is reported, not hidden. TODO: set OPENALEX_API_KEY.
+  // (HTTP 429) — that is reported, not hidden. Key is set as
+  // OPENALEX_API_KEY in Vercel (Production + Preview) since 2026-12-04.
   const key = process.env.OPENALEX_API_KEY;
   if (key) url.searchParams.set("api_key", key);
   const out = await fetchText(url);

@@ -79,15 +79,19 @@ test("patent queries reuse the research query contract (400 on empty, 180 max)",
   assert.deepEqual(parseResearchQuery("  solar panels "), { ok: true, query: "solar panels" });
 });
 
-test("front-door languages cover five locales with distinct placeholders", () => {
-  for (const code of ["en", "ar", "es", "de", "ru"]) {
+test("front-door languages cover seven locales with distinct placeholders", () => {
+  for (const code of ["en", "ar", "es", "de", "ru", "zh", "hi"]) {
     assert.equal(isLocale(code), true);
     const strings = stringsFor(code);
     assert.match(strings.placeholder, /\S/);
   }
   assert.equal(stringsFor("en").placeholder, "Describe an issue or an idea you have");
   assert.notEqual(stringsFor("ar").placeholder, stringsFor("en").placeholder);
+  assert.notEqual(stringsFor("zh").placeholder, stringsFor("en").placeholder);
+  assert.notEqual(stringsFor("hi").placeholder, stringsFor("en").placeholder);
   assert.equal(detectQueryLanguage("مشكلة في الطاقة الشمسية"), "ar");
   assert.equal(detectQueryLanguage("проблема с солнечными панелями"), "ru");
+  assert.equal(detectQueryLanguage("太阳能电池板的问题"), "zh");
+  assert.equal(detectQueryLanguage("सौर पैनल की समस्या"), "hi");
   assert.equal(detectQueryLanguage("solar panels"), "other");
 });
