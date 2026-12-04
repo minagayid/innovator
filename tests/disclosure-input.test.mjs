@@ -27,6 +27,19 @@ test("disclosure input accepts only bounded strings and normalizes optional cate
   assert.equal(parseDisclosureBody(JSON.stringify({ notes: "valid", category: 42 })).status, 400);
 });
 
+test("Cloudflare routing requires an explicit boolean and rejects conflicting provider choices", () => {
+  const parse = (flags) => parseDisclosureBody(JSON.stringify({ notes: "A synthetic test brief", ...flags }));
+  assert.equal(parse({ cloudflareConsent: true }).value.cloudflareConsent, true);
+  for (const value of [false, "true", 1, null]) {
+    assert.equal(parse({ cloudflareConsent: value }).value.cloudflareConsent, undefined);
+  }
+  assert.deepEqual(parse({ cloudflareConsent: true, kiloConsent: true }), {
+    ok: false,
+    status: 400,
+    error: "Choose one AI provider per request.",
+  });
+});
+
 test("provider output must match the bounded disclosure shape", () => {
   const disclosure = {
     title: "Title", abstract: "Abstract", problem: "Problem", solution: "Solution",

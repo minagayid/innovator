@@ -1,4 +1,8 @@
+import type { IncomingMessage } from "node:http";
+import { Readable } from "node:stream";
 import type { Plugin } from "vite";
+import { cloudflareFreeDisclosure } from "../app/api/disclosure/cloudflare-provider.ts";
+import { parseDisclosureBody, readBoundedBody, RequestBodyTooLargeError } from "../app/api/disclosure/input.ts";
 import { parseResearchQuery } from "../app/api/research/input.ts";
 import { searchPapers, searchPatents } from "../app/lib/unified-search.ts";
 
@@ -70,14 +74,31 @@ export function researchPreviewHandlers(): Map<string, (parameters: URLSearchPar
   ]);
 }
 
+async function disclosureResponse(request: IncomingMessage): Promise<Response> {
+  let body: string;
+  try {
+    body = await readBoundedBody({
+      headers: new Headers({ "Content-Length": request.headers["content-length"] ?? "" }),
+      body: Readable.toWeb(request) as unknown as ReadableStream<Uint8Array>,
+    });
+  } catch (error) {
+    if (error instanceof RequestBodyTooLargeError) return json({ error: "Request body is too large." }, 413);
+    return json({ error: "Request body must be valid JSON." }, 400);
+  }
+  const parsed = parseDisclosureBody(body);
+  if (!parsed.ok) return json({ error: parsed.error }, parsed.status);
+  if (!parsed.value.cloudflareConsent) return json({ error: "Explicit Cloudflare consent is required." }, 400);
+  return json(await cloudflareFreeDisclosure(parsed.value.notes, parsed.value.category));
+}
+
 /**
- * Node ingress for the unified search routes (Piece 1).
+ * Node ingress for unified search and opted-in Cloudflare disclosures.
  *
  * Why this exists: the app runs under Workerd (vite preview), and Workerd's
  * fetch cannot do outbound TLS through an egress proxy — it fails every
  * external call with `WRONG_VERSION_NUMBER`, which is exactly the silent
  * empty-results failure production showed. Node's fetch honours the proxy
- * and has working TLS, so /api/research and /api/patent are intercepted
+ * and has working TLS, so search requests and the explicit Cloudflare route are intercepted
  * here, in the Node preview-server process, before they reach Workerd.
  * All other traffic stays in Workerd. Gated by INNOVATOR_NODE_RESEARCH=1
  * (set in Dockerfile.vercel, mirroring the release/server-research-dec02
@@ -87,6 +108,7 @@ export function researchPreviewHandlers(): Map<string, (parameters: URLSearchPar
 export function researchPreview(): Plugin {
   const handlers = researchPreviewHandlers();
   let active = 0;
+  let activeDisclosures = 0;
   return {
     name: "innovator-research-node-ingress",
     enforce: "pre",
@@ -99,20 +121,38 @@ export function researchPreview(): Plugin {
         const queryStart = target.indexOf("?");
         const path = queryStart < 0 ? target : target.slice(0, queryStart);
         const handler = handlers.get(path);
-        if (!handler || request.method !== "GET") return next();
+        const query = queryStart < 0 ? "" : target.slice(queryStart + 1);
+        const isDisclosure = request.method === "POST" && path === "/api/disclosure"
+          && new URLSearchParams(query).get("provider") === "cloudflare";
+        if (!isDisclosure && (!handler || request.method !== "GET")) return next();
         response.setHeader("Content-Type", "application/json; charset=utf-8");
         response.setHeader("Cache-Control", "no-store");
         response.setHeader("X-Content-Type-Options", "nosniff");
-        if (target.length > 4096 || active >= 16) {
+        if (target.length > 4096 || (isDisclosure ? activeDisclosures >= 4 : active >= 16)) {
           const tooLong = target.length > 4096;
           response.statusCode = tooLong ? 414 : 503;
           if (!tooLong) response.setHeader("Retry-After", "5");
-          response.end(JSON.stringify({ error: tooLong ? "URL is too long." : "Search is busy. Try again shortly." }));
+          response.end(JSON.stringify({ error: tooLong ? "URL is too long." : "The service is busy. Try again shortly." }));
           return;
         }
+        if (isDisclosure) {
+          activeDisclosures++;
+          try {
+            const result = await disclosureResponse(request);
+            response.statusCode = result.status;
+            response.end(await result.text());
+          } catch {
+            response.statusCode = 503;
+            response.end(JSON.stringify({ error: "Cloudflare disclosure is temporarily unavailable." }));
+          } finally {
+            activeDisclosures--;
+          }
+          return;
+        }
+        if (!handler) return next();
         active++;
         try {
-          const params = new URLSearchParams(queryStart < 0 ? "" : target.slice(queryStart + 1));
+          const params = new URLSearchParams(query);
           const result = await handler(params);
           response.statusCode = result.status;
           response.end(await result.text());
