@@ -5,7 +5,7 @@ export const MAX_PROVIDER_RESPONSE_BYTES = 32_768;
 
 export class RequestBodyTooLargeError extends Error {}
 
-export type DisclosureInput = { notes: string; category: string; kiloConsent?: true };
+export type DisclosureInput = { notes: string; category: string; kiloConsent?: true; cloudflareConsent?: true };
 export type DisclosureInputResult =
   | { ok: true; value: DisclosureInput }
   | { ok: false; status: 400 | 413; error: string };
@@ -177,7 +177,7 @@ export function parseDisclosureBody(bodyText: string): DisclosureInputResult {
     return { ok: false, status: 400, error: "Request body must be an object." };
   }
 
-  const input = body as { notes?: unknown; category?: unknown; kiloConsent?: unknown };
+  const input = body as { notes?: unknown; category?: unknown; kiloConsent?: unknown; cloudflareConsent?: unknown };
   if (typeof input.notes !== "string" || !input.notes.trim()) {
     return { ok: false, status: 400, error: "Notes are required." };
   }
@@ -187,6 +187,9 @@ export function parseDisclosureBody(bodyText: string): DisclosureInputResult {
   if (input.category !== undefined && (typeof input.category !== "string" || input.category.length > MAX_CATEGORY_CHARS)) {
     return { ok: false, status: 400, error: "Category must be a short string." };
   }
+  if (input.kiloConsent === true && input.cloudflareConsent === true) {
+    return { ok: false, status: 400, error: "Choose one AI provider per request." };
+  }
 
   return {
     ok: true,
@@ -194,6 +197,7 @@ export function parseDisclosureBody(bodyText: string): DisclosureInputResult {
       notes: input.notes.trim(),
       category: typeof input.category === "string" ? input.category.trim() : "unspecified",
       ...(input.kiloConsent === true ? { kiloConsent: true as const } : {}),
+      ...(input.cloudflareConsent === true ? { cloudflareConsent: true as const } : {}),
     },
   };
 }

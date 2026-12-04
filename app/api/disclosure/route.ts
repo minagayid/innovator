@@ -202,7 +202,11 @@ export async function POST(request: NextRequest) {
   }
   const parsed = parseDisclosureBody(bodyText);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
-  const { notes, category, kiloConsent } = parsed.value;
+  const { notes, category, kiloConsent, cloudflareConsent } = parsed.value;
+
+  if (cloudflareConsent) {
+    return callCloudflareFreeProvider(notes, category);
+  }
 
   // A request explicitly choosing Kilo never falls through to another provider.
   // Consent alone is insufficient: the deployment must also enable it.

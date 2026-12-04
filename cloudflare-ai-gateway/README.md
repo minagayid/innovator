@@ -15,3 +15,9 @@ This isolated Cloudflare Worker connects Innovator, HomzDoctor, and Genopedia to
 Deploy this directory with Wrangler using the account that owns the `minagayid.workers.dev` subdomain. Set a random, private `IP_HASH_SALT` Worker secret (at least 32 characters) before enabling the workers.dev route. Do not place that secret in GitHub, browser code, or Vercel variables. The Worker uses the account's `AI` binding and creates the SQLite `DailyBudget` class through the v1 migration.
 
 Endpoint: `https://project-ai-gateway.minagayid.workers.dev/v1/chat/completions`
+
+## Innovator disclosure API
+
+Send `POST /api/disclosure` to Innovator with JSON such as `{"notes":"A synthetic design brief","cloudflareConsent":true}` after the caller explicitly opts in to Cloudflare. This selects the free Cloudflare gateway regardless of the deployment's configured provider preference. Send one provider choice per request.
+
+Check `provenance.provider` and `mode` in the response. `cloudflare-free-live` confirms a model produced the draft. `demo-fallback` indicates the request returned a deterministic scaffold because the gateway could not supply a draft.
