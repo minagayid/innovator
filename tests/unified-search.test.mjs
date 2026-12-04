@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  GOOGLE_PATENTS_MAX_PAGES,
+  PAPER_PER_SOURCE_LIMIT,
+  PAPER_TOTAL_LIMIT,
+  PATENT_TOTAL_LIMIT,
   buildPatentLinkouts,
   dedupePapers,
   dedupePatents,
   epoOpsStatus,
+  googlePatentsPageUrl,
   parseArxivXml,
   parseGooglePatents,
   usptoStatus,
@@ -71,6 +76,36 @@ test("EPO OPS and USPTO PatentSearch report not_configured without keys", () => 
   assert.match(usptoStatus().error ?? "", /not_configured/);
   assert.match(epoOpsStatus().error ?? "", /developers\.epo\.org/);
   assert.match(usptoStatus().error ?? "", /account\.uspto\.gov/);
+});
+
+test("expanded limits: 10 per paper source, 40 papers, 20 patents, 3 Google Patents pages", () => {
+  assert.equal(PAPER_PER_SOURCE_LIMIT, 10);
+  assert.equal(PAPER_TOTAL_LIMIT, 40);
+  assert.equal(PATENT_TOTAL_LIMIT, 20);
+  assert.equal(GOOGLE_PATENTS_MAX_PAGES, 3);
+});
+
+test("Google Patents page URLs carry the same query with distinct page numbers", () => {
+  const p0 = googlePatentsPageUrl("solar panels", 0).toString();
+  const p1 = googlePatentsPageUrl("solar panels", 1).toString();
+  const p2 = googlePatentsPageUrl("solar panels", 2).toString();
+  assert.match(p0, /patents\.google\.com\/xhr\/query/);
+  assert.match(p0, /page%3D0/);
+  assert.match(p1, /page%3D1/);
+  assert.match(p2, /page%3D2/);
+  assert.notEqual(p0, p1);
+  assert.notEqual(p1, p2);
+});
+
+test("multi-page Google Patents payloads dedupe across pages by publication number", () => {
+  const pageA = { results: { cluster: [{ result: [{ patent: { title: "Solar A", snippet: "", publication_number: "US1111111B2", inventor: "", assignee: "", priority_date: "", filing_date: "", publication_date: "", grant_date: "" } }] }] } };
+  const pageB = { results: { cluster: [{ result: [
+    { patent: { title: "Solar A", snippet: "", publication_number: "US1111111B2", inventor: "", assignee: "", priority_date: "", filing_date: "", publication_date: "", grant_date: "" } },
+    { patent: { title: "Solar B", snippet: "", publication_number: "US2222222B2", inventor: "", assignee: "", priority_date: "", filing_date: "", publication_date: "", grant_date: "" } },
+  ] }] } };
+  const merged = dedupePatents([...parseGooglePatents(pageA), ...parseGooglePatents(pageB)]);
+  assert.equal(merged.length, 2);
+  assert.deepEqual(merged.map((item) => item.publication_number), ["US1111111B2", "US2222222B2"]);
 });
 
 test("patent queries reuse the research query contract (400 on empty, 180 max)", () => {
