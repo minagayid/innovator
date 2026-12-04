@@ -1,11 +1,21 @@
 /**
- * Unified free-source search for Innovator (Piece 1).
+ * Unified free-source search for Innovator (Piece 1, expanded 2026-12-04).
  *
  * Papers: OpenAlex, Crossref, Europe PMC, PubMed (E-utilities), Semantic
  * Scholar (unauthenticated graph API), arXiv (server-only Atom feed),
- * CORE (metadata search, no key). Patents: Google Patents XHR (undocumented
- * public endpoint — cached, best-effort, NEVER the sole patent dependency)
- * plus PATENTSCOPE / Espacenet / Google Patents detail link-outs.
+ * CORE (metadata search, no key). Each paper source returns up to 10
+ * records; the combined deduped total is capped at PAPER_TOTAL_LIMIT (40).
+ *
+ * Patents: Google Patents XHR (undocumented public endpoint — cached,
+ * best-effort, NEVER the sole patent dependency) with PATENTSCOPE /
+ * Espacenet / Google Patents detail link-outs. The XHR endpoint returns
+ * 10 rows per page, so pages 0-2 are fetched and deduped, capped at
+ * PATENT_TOTAL_LIMIT (20). PatentsView is NOT a source: its API was
+ * retired 2025-05-01 (api.patentsview.org now 301s to the USPTO Open Data
+ * Portal transition guide) and its successor, the USPTO Open Data Portal /
+ * PatentSearch API, needs a free API key — same key Mina is registering
+ * for USPTO PatentSearch (stub below). PQAI now needs a paid/academic
+ * token; Lens needs a key and is excluded by the blueprint.
  *
  * Hard rules (see docs/wipo-patentscope-integration.md and the project
  * blueprint): never scrape Google Scholar (no official API), PATENTSCOPE
@@ -69,6 +79,17 @@ export type PatentItem = {
 
 const UA = { Accept: "application/json", "User-Agent": "Innovator research studio" };
 const NOW = () => new Date().toISOString();
+
+// Result limits (raised 2026-12-04 — Mina asked for much more coverage).
+// Papers: 7 sources x 10 each, combined deduped cap 40 (was 6 each / 14).
+// Patents: Google Patents XHR paginated (10 rows/page x 3 pages), cap 20
+// (was page 0 only / 8). The app runs in a container (no 10s serverless
+// cap); all sources fetch in parallel under the 20s/15s race caps below,
+// and every source stays inside its free quota.
+export const PAPER_PER_SOURCE_LIMIT = 10;
+export const PAPER_TOTAL_LIMIT = 40;
+export const PATENT_TOTAL_LIMIT = 20;
+export const GOOGLE_PATENTS_MAX_PAGES = 3;
 
 export function clean(value: unknown, max = 300): string {
   return typeof value === "string" ? value.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, max) : "";
@@ -136,7 +157,7 @@ function reconstructAbstract(index: unknown, max = 1400): string {
 async function openAlex(query: string): Promise<{ items: PaperItem[]; status: SourceStatus }> {
   const url = new URL("https://api.openalex.org/works");
   url.searchParams.set("search", query);
-  url.searchParams.set("per-page", "6");
+  url.searchParams.set("per-page", String(PAPER_PER_SOURCE_LIMIT));
   url.searchParams.set("select", "id,title,publication_year,authorships,primary_location,doi,cited_by_count,abstract_inverted_index");
   // Optional free key (email registration, no payment) raises the shared
   // daily budget 10x. Without it the shared keyless budget can be exhausted
@@ -178,7 +199,7 @@ async function openAlex(query: string): Promise<{ items: PaperItem[]; status: So
 async function crossref(query: string): Promise<{ items: PaperItem[]; status: SourceStatus }> {
   const url = new URL("https://api.crossref.org/works");
   url.searchParams.set("query", query);
-  url.searchParams.set("rows", "6");
+  url.searchParams.set("rows", String(PAPER_PER_SOURCE_LIMIT));
   url.searchParams.set("select", "DOI,title,author,published,container-title,URL,abstract");
   url.searchParams.set("mailto", "research@innovator.local");
   const out = await fetchText(url);
@@ -216,7 +237,7 @@ async function europePmc(query: string): Promise<{ items: PaperItem[]; status: S
   const url = new URL("https://www.ebi.ac.uk/europepmc/webservices/rest/search");
   url.searchParams.set("query", query);
   url.searchParams.set("format", "json");
-  url.searchParams.set("pageSize", "6");
+  url.searchParams.set("pageSize", String(PAPER_PER_SOURCE_LIMIT));
   url.searchParams.set("resultType", "core");
   const out = await fetchText(url, 12000);
   if (!out.ok) {
@@ -254,7 +275,7 @@ async function pubmed(query: string): Promise<{ items: PaperItem[]; status: Sour
   searchUrl.searchParams.set("db", "pubmed");
   searchUrl.searchParams.set("term", query);
   searchUrl.searchParams.set("retmode", "json");
-  searchUrl.searchParams.set("retmax", "5");
+  searchUrl.searchParams.set("retmax", String(PAPER_PER_SOURCE_LIMIT));
   searchUrl.searchParams.set("tool", "innovator");
   searchUrl.searchParams.set("email", "research@innovator.local");
   const search = await fetchText(searchUrl);
@@ -298,7 +319,7 @@ async function pubmed(query: string): Promise<{ items: PaperItem[]; status: Sour
 async function semanticScholar(query: string): Promise<{ items: PaperItem[]; status: SourceStatus }> {
   const url = new URL("https://api.semanticscholar.org/graph/v1/paper/search");
   url.searchParams.set("query", query);
-  url.searchParams.set("limit", "6");
+  url.searchParams.set("limit", String(PAPER_PER_SOURCE_LIMIT));
   url.searchParams.set("fields", "title,abstract,authors,year,venue,externalIds,url,citationCount");
   const out = await fetchText(url);
   if (!out.ok) {
@@ -352,7 +373,7 @@ async function arxiv(query: string): Promise<{ items: PaperItem[]; status: Sourc
   lastArxivAt = Date.now();
   const url = new URL("https://export.arxiv.org/api/query");
   url.searchParams.set("search_query", `all:${query}`);
-  url.searchParams.set("max_results", "6");
+  url.searchParams.set("max_results", String(PAPER_PER_SOURCE_LIMIT));
   url.searchParams.set("sortBy", "relevance");
   // arXiv is slow and rate-limited (1 req/3s per IP): one attempt only,
   // 12s cap — it is best-effort and must never hold up the whole search.
@@ -376,7 +397,7 @@ async function arxiv(query: string): Promise<{ items: PaperItem[]; status: Sourc
 async function core(query: string): Promise<{ items: PaperItem[]; status: SourceStatus }> {
   const url = new URL("https://api.core.ac.uk/v3/search/works/");
   url.searchParams.set("q", query);
-  url.searchParams.set("pageSize", "6");
+  url.searchParams.set("pageSize", String(PAPER_PER_SOURCE_LIMIT));
   // Optional free key (email registration) unlocks full text; metadata
   // search works without one. TODO: set CORE_API_KEY.
   const out = await fetchText(url);
@@ -453,31 +474,66 @@ export function parseGooglePatents(payload: Record<string, unknown>): PatentItem
 }
 
 // Google Patents XHR cache: best-effort source, never the sole dependency.
-// 10-minute TTL, max 50 queries, in-memory only (no PII, query text only).
+// 60-minute TTL, max 50 queries, in-memory only (no PII, query text only).
+// The long TTL matters because Google 503s this endpoint from Vercel's
+// shared egress IPs when it is hit too often — a cached answer keeps the
+// patent tab working through a throttle window.
 const patentsCache = new Map<string, { at: number; items: PatentItem[] }>();
-const PATENTS_CACHE_TTL_MS = 10 * 60 * 1000;
+const PATENTS_CACHE_TTL_MS = 60 * 60 * 1000;
+
+/**
+ * One page of the Google Patents XHR query endpoint. The endpoint returns
+ * 10 rows per page (verified live 2026-12-04: pages 0, 1 and 2 each return
+ * 10 distinct publication numbers for "solar panels"). The `page` value
+ * travels inside the `url` parameter, exactly as the Google Patents web
+ * UI sends it.
+ */
+export function googlePatentsPageUrl(query: string, page: number): URL {
+  const url = new URL("https://patents.google.com/xhr/query");
+  url.searchParams.set("url", `q=${query}&page=${page}`);
+  return url;
+}
 
 async function googlePatents(query: string): Promise<{ items: PatentItem[]; status: SourceStatus }> {
   const key = query.toLowerCase().trim();
   const cached = patentsCache.get(key);
   if (cached && Date.now() - cached.at < PATENTS_CACHE_TTL_MS) {
-    return { items: cached.items, status: { source: "Google Patents", ok: true, count: cached.items.length, error: "served from 10-minute cache" } };
+    return { items: cached.items, status: { source: "Google Patents", ok: true, count: cached.items.length, error: "served from 60-minute cache" } };
   }
-  const url = new URL("https://patents.google.com/xhr/query");
-  url.searchParams.set("url", `q=${query}`);
-  const out = await fetchText(url, 12000);
-  if (!out.ok) {
-    console.log("unified-search Google Patents failed", out.status ?? "", out.error ?? "");
-    return { items: [], status: { source: "Google Patents", ok: false, status: out.status, error: out.error ?? "Google Patents request failed", count: 0 } };
+  // Fetch pages 0..GOOGLE_PATENTS_MAX_PAGES-1 sequentially: gentler on
+  // Google's throttling than parallel bursts, and a short page (fewer
+  // than 10 rows) means there is nothing more to fetch. A failure on
+  // page 0 fails the source; a failure on a later page keeps the pages
+  // already collected. 3 attempts per page — Google answers 503 from
+  // Vercel egress IPs intermittently, and a retry sometimes gets through.
+  const collected: PatentItem[] = [];
+  let firstFailure: FetchOutcome | null = null;
+  let lastStatus: number | undefined;
+  for (let page = 0; page < GOOGLE_PATENTS_MAX_PAGES; page++) {
+    const out = await fetchText(googlePatentsPageUrl(query, page), 12000, 0, 3);
+    if (!out.ok) {
+      if (page === 0) firstFailure = out;
+      break;
+    }
+    lastStatus = out.status;
+    const payload = parseJson(out.text);
+    if (!payload) {
+      if (page === 0) firstFailure = { ok: false, error: "Google Patents returned unparsable data", text: "" };
+      break;
+    }
+    const pageItems = parseGooglePatents(payload);
+    collected.push(...pageItems);
+    if (pageItems.length < 10) break;
   }
-  const payload = parseJson(out.text);
-  if (!payload) {
-    return { items: [], status: { source: "Google Patents", ok: false, error: "Google Patents returned unparsable data", count: 0 } };
+  if (collected.length === 0) {
+    const failure = firstFailure ?? { ok: false, error: "Google Patents request failed", text: "" };
+    console.log("unified-search Google Patents failed", failure.status ?? "", failure.error ?? "");
+    return { items: [], status: { source: "Google Patents", ok: false, status: failure.status, error: failure.error ?? "Google Patents request failed", count: 0 } };
   }
-  const items = parseGooglePatents(payload).slice(0, 8);
+  const items = dedupePatents(collected).slice(0, PATENT_TOTAL_LIMIT);
   patentsCache.set(key, { at: Date.now(), items });
   if (patentsCache.size > 50) patentsCache.delete(patentsCache.keys().next().value as string);
-  return { items, status: { source: "Google Patents", ok: true, status: out.status, count: items.length } };
+  return { items, status: { source: "Google Patents", ok: true, status: lastStatus, count: items.length } };
 }
 
 /* ---- free-key gated patent stubs (NOT called until keys exist) ---- */
@@ -543,7 +599,7 @@ export async function searchPapers(query: string): Promise<{ papers: PaperItem[]
   // whole search hostage to one slow index. A 503 is only returned when
   // NOTHING succeeded (handled by the route).
   await Promise.race([Promise.allSettled(jobs), new Promise((resolve) => setTimeout(resolve, 20000))]);
-  return { papers: dedupePapers(papers).slice(0, 14), statuses };
+  return { papers: dedupePapers(papers).slice(0, PAPER_TOTAL_LIMIT), statuses };
 }
 
 export async function searchPatents(query: string): Promise<{ patents: PatentItem[]; statuses: SourceStatus[] }> {
@@ -559,5 +615,5 @@ export async function searchPatents(query: string): Promise<{ patents: PatentIte
     }
   });
   await Promise.race([Promise.allSettled(jobs), new Promise((resolve) => setTimeout(resolve, 15000))]);
-  return { patents: dedupePatents(patents).slice(0, 8), statuses };
+  return { patents: dedupePatents(patents).slice(0, PATENT_TOTAL_LIMIT), statuses };
 }
