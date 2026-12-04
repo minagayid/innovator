@@ -52,6 +52,25 @@ type Strings = {
   enterIdea: string;
   resultsFor: string;
   translatedFrom: string;
+  greeting: string;
+  newChat: string;
+  searchChats: string;
+  searchChatsPlaceholder: string;
+  previousChats: string;
+  noChatsYet: string;
+  projects: string;
+  studio: string;
+  pluginsSkills: string;
+  settings: string;
+  account: string;
+  signIn: string;
+  signOut: string;
+  voiceDictation: string;
+  researchLab: string;
+  aiDemo: string;
+  clearWork: string;
+  noProjectYet: string;
+  language: string;
 };
 
 export const STRINGS: Record<Locale, Strings> = {
@@ -74,6 +93,25 @@ export const STRINGS: Record<Locale, Strings> = {
     enterIdea: "Describe your idea first. Even one rough sentence is enough.",
     resultsFor: "Results for",
     translatedFrom: "Translated from the original for search; original text is shown with each result.",
+    greeting: "What will you invent today?",
+    newChat: "New chat",
+    searchChats: "Search chats",
+    searchChatsPlaceholder: "Search chats…",
+    previousChats: "Previous chats",
+    noChatsYet: "No previous chats yet.",
+    projects: "Projects",
+    studio: "Innovator Studio",
+    pluginsSkills: "Plugins & Skills",
+    settings: "Settings",
+    account: "Account",
+    signIn: "Sign in",
+    signOut: "Sign out",
+    voiceDictation: "Voice dictation",
+    researchLab: "Research lab",
+    aiDemo: "AI demo",
+    clearWork: "Clear unsaved work",
+    noProjectYet: "No saved project yet",
+    language: "Language",
   },
   ar: {
     placeholder: "صِف مشكلة أو فكرة لديك",
@@ -94,6 +132,25 @@ export const STRINGS: Record<Locale, Strings> = {
     enterIdea: "صِف فكرتك أولًا. جملة واحدة تقريبية تكفي.",
     resultsFor: "نتائج عن",
     translatedFrom: "تمت الترجمة من النص الأصلي لأغراض البحث؛ ويظهر النص الأصلي مع كل نتيجة.",
+    greeting: "ماذا ستبتكر اليوم؟",
+    newChat: "محادثة جديدة",
+    searchChats: "بحث في المحادثات",
+    searchChatsPlaceholder: "ابحث في المحادثات…",
+    previousChats: "المحادثات السابقة",
+    noChatsYet: "لا توجد محادثات سابقة بعد.",
+    projects: "المشاريع",
+    studio: "استوديو Innovator",
+    pluginsSkills: "الإضافات والمهارات",
+    settings: "الإعدادات",
+    account: "الحساب",
+    signIn: "تسجيل الدخول",
+    signOut: "تسجيل الخروج",
+    voiceDictation: "الإملاء الصوتي",
+    researchLab: "مختبر البحث",
+    aiDemo: "عرض الذكاء الاصطناعي",
+    clearWork: "مسح العمل غير المحفوظ",
+    noProjectYet: "لا يوجد مشروع محفوظ بعد",
+    language: "اللغة",
   },
   es: {
     placeholder: "Describe un problema o una idea que tengas",
@@ -114,6 +171,25 @@ export const STRINGS: Record<Locale, Strings> = {
     enterIdea: "Describe primero tu idea. Una frase aproximada basta.",
     resultsFor: "Resultados de",
     translatedFrom: "Traducido del original para la búsqueda; el texto original se muestra con cada resultado.",
+    greeting: "¿Qué inventarás hoy?",
+    newChat: "Nuevo chat",
+    searchChats: "Buscar chats",
+    searchChatsPlaceholder: "Buscar chats…",
+    previousChats: "Chats anteriores",
+    noChatsYet: "Aún no hay chats anteriores.",
+    projects: "Proyectos",
+    studio: "Estudio Innovator",
+    pluginsSkills: "Complementos y habilidades",
+    settings: "Ajustes",
+    account: "Cuenta",
+    signIn: "Iniciar sesión",
+    signOut: "Cerrar sesión",
+    voiceDictation: "Dictado por voz",
+    researchLab: "Laboratorio de investigación",
+    aiDemo: "Demo de IA",
+    clearWork: "Borrar trabajo sin guardar",
+    noProjectYet: "Aún no hay proyecto guardado",
+    language: "Idioma",
   },
   de: {
     placeholder: "Beschreibe ein Problem oder eine Idee, die du hast",
@@ -134,6 +210,25 @@ export const STRINGS: Record<Locale, Strings> = {
     enterIdea: "Beschreibe zuerst deine Idee. Ein grober Satz genügt.",
     resultsFor: "Ergebnisse für",
     translatedFrom: "Für die Suche aus dem Original übersetzt; der Originaltext steht bei jedem Ergebnis.",
+    greeting: "Was wirst du heute erfinden?",
+    newChat: "Neuer Chat",
+    searchChats: "Chats durchsuchen",
+    searchChatsPlaceholder: "Chats durchsuchen…",
+    previousChats: "Frühere Chats",
+    noChatsYet: "Noch keine früheren Chats.",
+    projects: "Projekte",
+    studio: "Innovator Studio",
+    pluginsSkills: "Plugins & Skills",
+    settings: "Einstellungen",
+    account: "Konto",
+    signIn: "Anmelden",
+    signOut: "Abmelden",
+    voiceDictation: "Sprachdiktat",
+    researchLab: "Forschungslabor",
+    aiDemo: "KI-Demo",
+    clearWork: "Ungespeicherte Arbeit löschen",
+    noProjectYet: "Noch kein Projekt gespeichert",
+    language: "Sprache",
   },
   ru: {
     placeholder: "Опишите проблему или идею, которая у вас есть",
@@ -154,6 +249,25 @@ export const STRINGS: Record<Locale, Strings> = {
     enterIdea: "Сначала опишите идею. Достаточно одного примерного предложения.",
     resultsFor: "Результаты по запросу",
     translatedFrom: "Переведено с оригинала для поиска; оригинальный текст показан у каждого результата.",
+    greeting: "Что вы изобретёте сегодня?",
+    newChat: "Новый чат",
+    searchChats: "Поиск по чатам",
+    searchChatsPlaceholder: "Поиск по чатам…",
+    previousChats: "Предыдущие чаты",
+    noChatsYet: "Предыдущих чатов пока нет.",
+    projects: "Проекты",
+    studio: "Студия Innovator",
+    pluginsSkills: "Плагины и навыки",
+    settings: "Настройки",
+    account: "Аккаунт",
+    signIn: "Войти",
+    signOut: "Выйти",
+    voiceDictation: "Голосовой ввод",
+    researchLab: "Исследовательская лаборатория",
+    aiDemo: "Демо ИИ",
+    clearWork: "Очистить несохранённую работу",
+    noProjectYet: "Сохранённых проектов пока нет",
+    language: "Язык",
   },
 };
 

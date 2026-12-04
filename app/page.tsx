@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { LOCALES, detectQueryLanguage, isLocale, speechLangFor, stringsFor, type Locale } from "./lib/i18n";
+import { AppSidebar, type ChatEntry } from "./components/AppSidebar";
+import { Logo } from "./components/Logo";
 import { parseStructuredDisclosure, type StructuredDisclosure } from "./api/disclosure/input";
 import { buildInventionMediaPrompts } from "./media-prompts";
 import { buildPatentscopeQuery, buildPatentscopeUrl } from "./patentscope";
@@ -147,6 +149,8 @@ export default function Home() {
   const [frontDoorSearched, setFrontDoorSearched] = useState(false);
   const [frontDoorPartial, setFrontDoorPartial] = useState(false);
   const [frontDoorTranslated, setFrontDoorTranslated] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [chats, setChats] = useState<ChatEntry[]>([]);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const voiceBaseRef = useRef("");
   const t = stringsFor(locale);
@@ -225,6 +229,17 @@ export default function Home() {
       if (isLocale(saved)) setLocale(saved);
     } catch {
       // Language preference is optional.
+    }
+    try {
+      const savedChats = window.localStorage.getItem("innovator-chats-v1");
+      if (savedChats) {
+        const parsed: unknown = JSON.parse(savedChats);
+        if (Array.isArray(parsed)) {
+          setChats(parsed.filter((item): item is ChatEntry => isRecord(item) && typeof item.query === "string" && typeof item.at === "number").slice(0, 20));
+        }
+      }
+    } catch {
+      // Previous chats are optional.
     }
   }, []);
 
@@ -484,18 +499,48 @@ export default function Home() {
     recognition.start();
   }
 
+  function recordChat(query: string) {
+    const entry: ChatEntry = { query, at: Date.now() };
+    setChats((current) => {
+      const next = [entry, ...current.filter((item) => item.query !== query)].slice(0, 20);
+      try {
+        window.localStorage.setItem("innovator-chats-v1", JSON.stringify(next));
+      } catch {
+        // Previous chats are optional.
+      }
+      return next;
+    });
+  }
+
+  function newChat() {
+    setFrontDoorText("");
+    setFrontDoorPapers([]);
+    setFrontDoorPatents([]);
+    setFrontDoorSearched(false);
+    setFrontDoorError("");
+    setFrontDoorPartial(false);
+    setFrontDoorTranslated(false);
+    setShowStudio(false);
+    document.getElementById("front-door-input")?.focus();
+  }
+
   async function searchFrontDoor(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
-    const text = frontDoorText.trim();
-    if (!text) {
+    await runFrontDoorSearch(frontDoorText);
+  }
+
+  async function runFrontDoorSearch(text: string) {
+    const trimmed = text.trim();
+    if (!trimmed) {
       setFrontDoorError(t.enterIdea);
       return;
     }
+    setFrontDoorText(trimmed);
     setFrontDoorError("");
     setFrontDoorLoading(true);
     setFrontDoorSearched(false);
     try {
-      const { query, translated } = await translateQueryForSearch(text);
+      const { query, translated } = await translateQueryForSearch(trimmed);
       const [researchResponse, patentResponse] = await Promise.all([
         fetch(`/api/research?q=${encodeURIComponent(query)}`),
         fetch(`/api/patent?q=${encodeURIComponent(query)}`),
@@ -511,6 +556,7 @@ export default function Home() {
       setFrontDoorTranslated(translated);
       setFrontDoorSearched(true);
       setFrontDoorTab("papers");
+      recordChat(trimmed);
     } catch (cause) {
       setFrontDoorPapers([]);
       setFrontDoorPatents([]);
@@ -608,30 +654,30 @@ export default function Home() {
   const currentRole = roleResults.review || roleResults.orchestration;
 
   return <div className={styles.shell}>
-    <header className={styles.header}>
-      <Link className={styles.brand} href="/" aria-label="Innovator home">
-        <span className={styles.brandMark}>IN</span>
-        <span>INNOVATOR<small>EVIDENCE-FIRST INVENTION STUDIO</small></span>
-      </Link>
-      <nav className={styles.nav} aria-label="Primary">
-        <Link className={`${styles.navLink} ${styles.navLinkActive}`} href="/">Studio</Link>
-        <Link className={styles.navLink} href="/research">Research lab</Link>
-        <Link className={styles.navLink} href="/ai-demo">AI API demo</Link>
-      </nav>
-      <div className={styles.auth} aria-label="Account actions">
-        {sessionReady && user
-          ? <><span className={styles.userChip}>{user.displayName}</span><Link href="/api/auth/logout?return_to=%2F">Sign out</Link></>
-          : <>{sessionReady ? <Link className={styles.signInCta} href="/login">Sign in</Link> : "Checking session…"}</>}
-      </div>
-    </header>
+    <div className={styles.topbar}>
+      <button type="button" className={styles.menuButton} onClick={() => setSidebarOpen(true)} aria-label="Open menu">☰</button>
+      <Link href="/" aria-label="Innovator home"><Logo size={28} /></Link>
+      <span className={styles.topbarSpacer} />
+    </div>
+    <AppSidebar
+      locale={locale}
+      onLocaleChange={setLocale}
+      user={user}
+      sessionReady={sessionReady}
+      open={sidebarOpen}
+      onClose={() => setSidebarOpen(false)}
+      onNewChat={newChat}
+      onOpenStudio={() => { setShowStudio(true); window.setTimeout(() => scrollToStage("frame"), 50); }}
+      chats={chats}
+      onSelectChat={(query) => { void runFrontDoorSearch(query); }}
+      projectTitle={disclosure ? disclosure.title : null}
+      onClearWork={clearDraft}
+    />
 
+    <div className={styles.content}>
     <main className={styles.main}>
-      <section className={styles.frontDoor} aria-labelledby="front-door-title">
-        <div className={styles.localeBar} role="group" aria-label="Language / اللغة">
-          {LOCALES.map((entry) => <button key={entry.code} type="button" className={locale === entry.code ? `${styles.localeButton} ${styles.localeActive}` : styles.localeButton} onClick={() => setLocale(entry.code)} aria-pressed={locale === entry.code}>{entry.label}</button>)}
-        </div>
-        <h1 id="front-door-title" className={styles.frontDoorTitle}>Turn a hard problem into a <em>testable invention.</em></h1>
-        <p className={styles.frontDoorLead}>Patents and research papers, in one place — no separate search engines.</p>
+      <section className={frontDoorSearched || showStudio ? styles.frontDoor : `${styles.frontDoor} ${styles.frontDoorCenter}`} aria-labelledby="front-door-title">
+        <h1 id="front-door-title" className={styles.greeting}>{t.greeting}</h1>
         <form className={styles.composer} onSubmit={searchFrontDoor}>
           <div className={styles.composerBox}>
             <label className={styles.visuallyHidden} htmlFor="front-door-input">{t.placeholder}</label>
@@ -669,13 +715,6 @@ export default function Home() {
           <div className={styles.formActions}><button className={styles.secondary} type="button" onClick={useInStudio}>Open in studio →</button></div>
         </div>}
       </section>
-
-      <div className={styles.studioToggle}>
-        <button className={styles.secondary} type="button" onClick={() => setShowStudio((current) => !current)} aria-expanded={showStudio}>
-          {showStudio ? "Hide studio ↑" : `${t.studioToggle} ↓`}
-        </button>
-        <p className={styles.fieldHint}>{t.studioNote}</p>
-      </div>
 
       {showStudio && (<>
       <section className={`${styles.hero} reveal`} aria-labelledby="page-title">
@@ -821,6 +860,7 @@ export default function Home() {
     </main>
 
     <footer className={styles.footer}><span>Innovator · Evidence-first invention generation</span><strong>Keep the claim smaller than the evidence.</strong></footer>
+    </div>
   </div>;
 }
 
