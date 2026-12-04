@@ -253,6 +253,17 @@ export default function Home() {
     document.documentElement.dir = LOCALES.find((entry) => entry.code === locale)?.dir ?? "ltr";
   }, [locale]);
 
+  // OAWC: boot the agentic assistant (public/site.js) client-only. The dynamic
+  // import is webpack-ignored and the URL is held in a variable, so the bundler
+  // leaves it as a native browser import of the public file and SSR never
+  // touches the runtime. The page keeps working if the assistant fails to boot.
+  useEffect(() => {
+    const siteJsUrl = "/site.js";
+    void import(/* webpackIgnore: true */ siteJsUrl).catch((error: unknown) => {
+      console.error("Assistant failed to load", error);
+    });
+  }, []);
+
   useEffect(() => {
     if (!draftReady) return;
     try {
@@ -858,6 +869,22 @@ export default function Home() {
       </section>
       </>)}
     </main>
+
+    <link rel="stylesheet" href="/assistant.css" />
+    <section id="assistant" className="assistant" aria-labelledby="assistant-heading">
+      <h2 id="assistant-heading">Ask Innovator</h2>
+      <p>Ask about a problem or idea: I search open research and patent prior art and show you the sourced evidence.</p>
+      <p className="assistant-note">Your messages and this page&apos;s data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>
+      <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+      <div id="agent-app">
+        <div data-ns-slot="header"></div>
+        <div className="assistant-panels">
+          <div data-ns-slot="chat"></div>
+          <div data-ns-slot="agents"></div>
+        </div>
+        <div data-ns-slot="settings"></div>
+      </div>
+    </section>
 
     <footer className={styles.footer}><span>Innovator · Evidence-first invention generation</span><strong>Keep the claim smaller than the evidence.</strong></footer>
     </div>

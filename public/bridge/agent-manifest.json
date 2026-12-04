@@ -1,0 +1,11 @@
+{
+  "networks": [
+    {
+      "name": "innovator_research"
+    }
+  ],
+  "actions": {
+    "version": 1,
+    "module": "./bridge-actions.js"
+  }
+}
