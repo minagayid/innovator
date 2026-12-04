@@ -253,15 +253,22 @@ export default function Home() {
     document.documentElement.dir = LOCALES.find((entry) => entry.code === locale)?.dir ?? "ltr";
   }, [locale]);
 
-  // OAWC: boot the agentic assistant (public/site.js) client-only. The dynamic
-  // import is webpack-ignored and the URL is held in a variable, so the bundler
-  // leaves it as a native browser import of the public file and SSR never
-  // touches the runtime. The page keeps working if the assistant fails to boot.
+  // OAWC: boot the agentic assistant (public/site.js) client-only. A DOM
+  // <script type="module"> tag keeps the bundler out of it entirely — the
+  // vinext SSR build tried to resolve a dynamic import specifier and failed
+  // (UNRESOLVED_IMPORT on the variable) — and SSR never touches the runtime.
+  // The page keeps working if the assistant fails to load.
   useEffect(() => {
-    const siteJsUrl = "/site.js";
-    void import(/* webpackIgnore: true */ siteJsUrl).catch((error: unknown) => {
-      console.error("Assistant failed to load", error);
-    });
+    const script = document.createElement("script");
+    script.type = "module";
+    script.src = "/site.js";
+    script.onerror = () => {
+      console.error("Assistant failed to load");
+    };
+    document.body.appendChild(script);
+    return () => {
+      script.remove();
+    };
   }, []);
 
   useEffect(() => {
