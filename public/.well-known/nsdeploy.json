@@ -1,0 +1,18 @@
+{
+  "exports": [
+    {
+      "aliases": [
+        "innovator_research",
+        "innovator_assistant"
+      ],
+      "front_man": "innovator_assistant",
+      "network": "innovator_research",
+      "url": "innovator_research"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  },
+  "protocol": "nsdeploy-link/v1"
+}
