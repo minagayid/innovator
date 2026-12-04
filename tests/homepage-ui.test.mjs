@@ -43,15 +43,16 @@ test("homepage is a ChatGPT-style shell: sidebar, one text bar, one language dro
   assert.match(page, /toggleVoice/);
   assert.match(page, /micButton/);
 
-  // Temporary logo: geometric spark in deep blue-teal, swap point documented.
-  assert.match(logo, /TEMPORARY LOGO/);
-  assert.match(logo, /#0e7490/);
-  assert.match(logo, /#2563eb/);
+  // Final logo: design C (hexagon, patent fold + rising spark, indigo/violet),
+  // chosen by Mina 2026-12-04. Mark is embedded in Logo.tsx as a data URI;
+  // favicon embeds the same mark.
+  assert.match(logo, /FINAL LOGO/);
+  assert.match(logo, /data:image\/png;base64/);
   assert.match(logo, /Innovator/);
   assert.match(page, /Logo/);
   await access(new URL("../public/favicon.svg", import.meta.url));
   const favicon = await readFile(new URL("../public/favicon.svg", import.meta.url), "utf8");
-  assert.match(favicon, /#0e7490/);
+  assert.match(favicon, /data:image\/png;base64/);
 
   // Studio stays intact behind the sidebar link (existing contracts).
   assert.match(page, /Stage 01 · Frame/);
