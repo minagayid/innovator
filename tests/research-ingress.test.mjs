@@ -65,3 +65,27 @@ test("node ingress passes non-search paths through and rejects empty queries wit
     else process.env.INNOVATOR_NODE_RESEARCH = prior;
   }
 });
+
+test("a timed-out OpenAlex preserves the Crossref record; an outage returns 503", async (t) => {
+  const fixture = { DOI: "10.0000/fixture", title: ["Synthetic urban shade study"] };
+  let crossrefAvailable = true;
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const host = new URL(input).hostname;
+    if (host === "api.openalex.org") throw new DOMException("Synthetic timeout", "TimeoutError");
+    if (host === "api.crossref.org" && crossrefAvailable) {
+      return Response.json({ message: { items: [fixture] } });
+    }
+    return new Response(null, { status: 403 });
+  });
+  const search = researchPreviewHandlers().get("/api/research");
+  const parameters = new URLSearchParams({ q: "synthetic urban shade fixture" });
+  const partial = await search(parameters);
+  assert.equal(partial.status, 200);
+  const data = await partial.json();
+  assert.deepEqual(data.papers.map(({ source, doi }) => [source, doi]), [["Crossref", fixture.DOI]]);
+  assert.match(data.sourceStatus.find((entry) => entry.source === "OpenAlex").error, /timed out/);
+  crossrefAvailable = false;
+  const outage = await search(parameters);
+  assert.equal(outage.status, 503);
+  assert.deepEqual((await outage.json()).results, []);
+});

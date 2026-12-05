@@ -24,7 +24,7 @@ async function researchResponse(parameters: URLSearchParams): Promise<Response> 
   ]);
   const sourceStatus = [...paperStatuses, ...patentStatuses];
   if (!sourceStatus.some((entry) => entry.ok)) {
-    console.log("research search outage", parsed.query, JSON.stringify(sourceStatus));
+    console.log("research search outage", JSON.stringify(sourceStatus));
     return json({ error: UNAVAILABLE, query: parsed.query, results: [], papers: [], patents: [], sources: [], sourceStatus, evidenceBoundary: EVIDENCE_BOUNDARY }, 503);
   }
   const results = papers.map((item) => ({
@@ -51,7 +51,7 @@ async function patentResponse(parameters: URLSearchParams): Promise<Response> {
   if (!parsed.ok) return json({ error: parsed.error }, 400);
   const { patents, statuses } = await searchPatents(parsed.query);
   if (!statuses.some((entry) => entry.ok)) {
-    console.log("patent search outage", parsed.query, JSON.stringify(statuses));
+    console.log("patent search outage", JSON.stringify(statuses));
     return json({ error: PATENT_UNAVAILABLE, query: parsed.query, patents: [], sources: [], sourceStatus: statuses, evidenceBoundary: PATENT_BOUNDARY }, 503);
   }
   return json({
