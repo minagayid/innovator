@@ -122,8 +122,8 @@ async function fetchText(url: URL | string, timeoutMs = 9000, attempt = 0, maxAt
     }
     return { ok: true, status: response.status, text };
   } catch (cause) {
-    const message = cause instanceof Error ? cause.message : String(cause);
-    console.log("unified-search fetch error", message, String(url).slice(0, 140));
+    const message = cause instanceof Error && ["TimeoutError", "AbortError"].includes(cause.name)
+      ? "upstream request timed out" : "upstream request failed";
     if (attempt + 1 < maxAttempts) {
       await new Promise((resolve) => setTimeout(resolve, 1500));
       return fetchText(url, timeoutMs, attempt + 1, maxAttempts);

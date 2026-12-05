@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
   const failedSources = sourceStatus.filter((entry) => !entry.ok && !entry.error?.startsWith("not_configured"));
 
   if (liveSources.length === 0) {
-    console.log("research search outage", parsed.query, JSON.stringify(sourceStatus));
+    console.log("research search outage", JSON.stringify(sourceStatus));
     return NextResponse.json(
       {
         error: "The research indexes are temporarily unavailable.",
@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
   }
 
   if (failedSources.length > 0) {
-    console.log("research search partial failure", parsed.query, JSON.stringify(failedSources));
+    console.log("research search partial failure", JSON.stringify(failedSources));
   }
 
   // Backwards-compatible `results` keeps the old paper shape for the studio.

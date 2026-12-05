@@ -81,17 +81,6 @@ export async function createEmailUser(email: string, displayName: string, passwo
   return user;
 }
 
-/** Links a password to an account that was created through OAuth. */
-export async function attachPasswordToUser(userId: string, passwordHash: string): Promise<StoredUser | null> {
-  await ensureDataSchema();
-  const db = getDatabase();
-  const now = new Date().toISOString();
-  await db.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?").bind(passwordHash, now, userId).run();
-  const updated = await db.prepare(`SELECT ${USER_AUTH_COLUMNS} FROM users WHERE id = ?`).bind(userId).first<StoredUserAuth>();
-  if (!updated) return null;
-  return { id: updated.id, email: updated.email, displayName: updated.displayName, createdAt: updated.createdAt, updatedAt: updated.updatedAt };
-}
-
 export async function upsertUser(email: string, displayName: string): Promise<StoredUser> {
   await ensureDataSchema();
   const db = getDatabase();

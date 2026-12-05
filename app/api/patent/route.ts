@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
   const failedSources = statuses.filter((entry) => !entry.ok && !entry.error?.startsWith("not_configured"));
 
   if (liveSources.length === 0) {
-    console.log("patent search outage", parsed.query, JSON.stringify(statuses));
+    console.log("patent search outage", JSON.stringify(statuses));
     return NextResponse.json(
       {
         error: "The patent indexes are temporarily unavailable.",
@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
   }
 
   if (failedSources.length > 0) {
-    console.log("patent search partial failure", parsed.query, JSON.stringify(failedSources));
+    console.log("patent search partial failure", JSON.stringify(failedSources));
   }
 
   return NextResponse.json({

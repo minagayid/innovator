@@ -44,7 +44,6 @@ const STAGES: Array<{ id: StageId; number: string; title: string; hint: string }
 
 const EMPTY_DRAFT: Draft = { problem: "", targetUsers: "", existingApproaches: "", constraints: "", successCriteria: "", category: "Climate and energy", disclosure: null };
 const CLOUDFLARE_GATEWAY_URL = "https://project-ai-gateway.minagayid.workers.dev/v1/chat/completions";
-const CLOUDFLARE_GATEWAY_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const MAX_FREE_AI_INPUT = 1200;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -143,6 +142,8 @@ export default function Home() {
   const [frontDoorVoiceNote, setFrontDoorVoiceNote] = useState("");
   const [frontDoorLoading, setFrontDoorLoading] = useState(false);
   const [frontDoorError, setFrontDoorError] = useState("");
+  const [selectedSources, setSelectedSources] = useState<Array<FrontDoorPaper | FrontDoorPatent>>([]);
+  const [studioSources, setStudioSources] = useState<Array<FrontDoorPaper | FrontDoorPatent>>([]);
   const [frontDoorPapers, setFrontDoorPapers] = useState<FrontDoorPaper[]>([]);
   const [frontDoorPatents, setFrontDoorPatents] = useState<FrontDoorPatent[]>([]);
   const [frontDoorTab, setFrontDoorTab] = useState<"papers" | "patents">("papers");
@@ -312,6 +313,11 @@ export default function Home() {
       setError("Your full specification is too long. Shorten it and try again.");
       return;
     }
+    const consent = window.confirm("Send your category, problem, follow-up answers, target users, existing approaches, constraints and success criteria to Cloudflare Workers AI through project-ai-gateway.minagayid.workers.dev for this draft?");
+    if (!consent) {
+      setMessage("Generation canceled. Your brief is still here.");
+      return;
+    }
     setLoading(true);
     try {
       const prefix = `Category: ${nextDraft.category || "unspecified"}\nNotes: `;
@@ -325,10 +331,11 @@ export default function Home() {
       const response = await fetch(CLOUDFLARE_GATEWAY_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project: "innovator", consent: true, input }),
+        body: JSON.stringify({ project: "innovator", consent, input }),
         signal: AbortSignal.timeout(55_000),
       });
       const payload = await response.json() as {
+        model?: unknown;
         error?: unknown;
         message?: unknown;
         choices?: Array<{ message?: { content?: unknown } }>;
@@ -357,7 +364,7 @@ export default function Home() {
         ? {
             ...structured,
             mode: "cloudflare-free-live",
-            provenance: { kind: "model-assisted-draft", provider: "Cloudflare Workers AI", model: CLOUDFLARE_GATEWAY_MODEL },
+            provenance: { kind: "model-assisted-draft", provider: "Cloudflare Workers AI", model: typeof payload.model === "string" ? payload.model : null },
           }
         : {
             title: "AI-assisted invention candidate",
@@ -377,7 +384,7 @@ export default function Home() {
             ],
             publicSummary: output,
             mode: "cloudflare-free-live",
-            provenance: { kind: "model-assisted-draft", provider: "Cloudflare Workers AI", model: CLOUDFLARE_GATEWAY_MODEL },
+            provenance: { kind: "model-assisted-draft", provider: "Cloudflare Workers AI", model: typeof payload.model === "string" ? payload.model : null },
           };
       if (!isStructuredDisclosure(candidate)) throw new Error("The AI response could not be formatted as an invention candidate.");
 
@@ -460,11 +467,13 @@ export default function Home() {
   async function translateQueryForSearch(text: string): Promise<{ query: string; translated: boolean }> {
     const detected = detectQueryLanguage(text);
     if (detected === "other" || detected === "en") return { query: text, translated: false };
+    const consent = window.confirm("Send the first 500 characters of your search query to Cloudflare Workers AI through project-ai-gateway.minagayid.workers.dev for translation? Cancel to search the public indexes in the original language.");
+    if (!consent) return { query: text, translated: false };
     try {
       const response = await fetch(CLOUDFLARE_GATEWAY_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project: "innovator", consent: true, input: `Translate the following text to English. Return only the English translation, no explanation, no quotation marks:\n\n${text.slice(0, 500)}` }),
+        body: JSON.stringify({ project: "innovator", consent, input: `Translate the following text to English. Return only the English translation, no explanation, no quotation marks:\n\n${text.slice(0, 500)}` }),
         signal: AbortSignal.timeout(15000),
       });
       const payload = await response.json() as { choices?: Array<{ message?: { content?: unknown } }> };
@@ -532,6 +541,7 @@ export default function Home() {
 
   function newChat() {
     setFrontDoorText("");
+    setSelectedSources([]);
     setFrontDoorPapers([]);
     setFrontDoorPatents([]);
     setFrontDoorSearched(false);
@@ -553,24 +563,26 @@ export default function Home() {
       setFrontDoorError(t.enterIdea);
       return;
     }
+    setSelectedSources([]);
     setFrontDoorText(trimmed);
     setFrontDoorError("");
     setFrontDoorLoading(true);
     setFrontDoorSearched(false);
     try {
       const { query, translated } = await translateQueryForSearch(trimmed);
-      const [researchResponse, patentResponse] = await Promise.all([
-        fetch(`/api/research?q=${encodeURIComponent(query)}`),
-        fetch(`/api/patent?q=${encodeURIComponent(query)}`),
-      ]);
-      const researchPayload = await researchResponse.json() as { papers?: FrontDoorPaper[]; error?: string };
-      const patentPayload = await patentResponse.json() as { patents?: FrontDoorPatent[]; error?: string };
-      if (!researchResponse.ok && !patentResponse.ok) {
-        throw new Error(researchPayload.error || patentPayload.error || "Search failed.");
-      }
-      setFrontDoorPapers(researchPayload.papers || []);
-      setFrontDoorPatents(patentPayload.patents || []);
-      setFrontDoorPartial(!researchResponse.ok || !patentResponse.ok);
+      const response = await fetch(`/api/research?q=${encodeURIComponent(query)}`);
+      const payload = await response.json() as {
+        papers?: FrontDoorPaper[];
+        patents?: FrontDoorPatent[];
+        sourceStatus?: Array<{ ok: boolean; error?: string }>;
+        error?: string;
+      };
+      if (!response.ok) throw new Error(payload.error || "Search failed.");
+      setFrontDoorPapers(payload.papers || []);
+      setFrontDoorPatents(payload.patents || []);
+      setFrontDoorPartial(Boolean(payload.sourceStatus?.some(
+        (source) => !source.ok && !source.error?.startsWith("not_configured"),
+      )));
       setFrontDoorTranslated(translated);
       setFrontDoorSearched(true);
       setFrontDoorTab("papers");
@@ -584,7 +596,16 @@ export default function Home() {
     }
   }
 
+  function sourceCheckbox(item: FrontDoorPaper | FrontDoorPatent) {
+    return <label><input type="checkbox" checked={selectedSources.some((record) => record.url === item.url)}
+      onChange={(event) => {
+        const checked = event.target.checked;
+        setSelectedSources((records) => checked ? [...records, item] : records.filter((record) => record.url !== item.url));
+      }} /> Include in Studio brief</label>;
+  }
+
   function useInStudio() {
+    setStudioSources(selectedSources);
     const text = frontDoorText.trim();
     if (text) {
       setDraft((current) => ({ ...current, problem: text }));
@@ -647,7 +668,10 @@ export default function Home() {
 
   function downloadBrief() {
     const contents = draft.disclosure ? `${draft.disclosure.title}\n\n${buildBrief(draft)}\n\nPROPOSED SOLUTION:\n${draft.disclosure.solution}\n\nOPEN QUESTIONS:\n${draft.disclosure.missingQuestions.map((item) => `- ${item}`).join("\n")}` : buildBrief(draft);
-    const blob = new Blob([contents], { type: "text/plain;charset=utf-8" });
+    const references = studioSources.map((record) =>
+      [record.source, "publication_number" in record ? record.publication_number : record.id, record.title, record.url].join(" · "));
+    const exportText = references.length ? contents + "\n\nSELECTED SOURCES:\n" + references.join("\n") : contents;
+    const blob = new Blob([exportText], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -659,6 +683,7 @@ export default function Home() {
 
   function clearDraft() {
     if (!window.confirm("Clear this unsaved brief and candidate from this browser session?")) return;
+    setStudioSources([]);
     setDraft(EMPTY_DRAFT);
     setResearchQuery("");
     setResearchResults([]);
@@ -721,13 +746,13 @@ export default function Home() {
             ? <div className={styles.resultEmpty}>{t.noResults}</div>
             : <div className={styles.results}>{frontDoorPapers.map((item) => <article className={styles.result} key={`${item.source}-${item.id}`}>
                 <div><div className={styles.resultMeta}><b>{item.source}</b><span>· {item.year || "year unlisted"}</span><span>· Sourced record</span></div><h3>{item.title}</h3><p>{item.venue} · {item.authors.join(", ") || "authors unlisted"}</p>{item.abstract && <p>{item.abstract.slice(0, 280)}{item.abstract.length > 280 ? "…" : ""}</p>}</div>
-                <a href={item.url} target="_blank" rel="noopener noreferrer">{t.openSource}</a>
+                <div>{sourceCheckbox(item)} <a href={item.url} target="_blank" rel="noopener noreferrer">{t.openSource}</a></div>
               </article>)}</div>)}
           {frontDoorTab === "patents" && (frontDoorPatents.length === 0
             ? <div className={styles.resultEmpty}>{t.noResults}</div>
             : <div className={styles.results}>{frontDoorPatents.map((item) => <article className={styles.result} key={item.publication_number}>
                 <div><div className={styles.resultMeta}><b>{item.source}</b><span>· {item.publication_number}</span><span>· Sourced record</span></div><h3>{item.title}</h3><p>{item.assignee || "assignee unlisted"} · {item.inventors.join(", ") || "inventors unlisted"}</p>{item.abstract && <p>{item.abstract.slice(0, 280)}{item.abstract.length > 280 ? "…" : ""}</p>}
-                <p className={styles.patentLinks}><a href={item.url} target="_blank" rel="noopener noreferrer">Google Patents ↗</a>{" · "}<a href={item.linkouts.patentscope} target="_blank" rel="noopener noreferrer">PATENTSCOPE ↗</a>{" · "}<a href={item.linkouts.espacenet} target="_blank" rel="noopener noreferrer">Espacenet ↗</a></p></div>
+                {sourceCheckbox(item)}<p className={styles.patentLinks}><a href={item.url} target="_blank" rel="noopener noreferrer">Google Patents ↗</a>{" · "}<a href={item.linkouts.patentscope} target="_blank" rel="noopener noreferrer">PATENTSCOPE ↗</a>{" · "}<a href={item.linkouts.espacenet} target="_blank" rel="noopener noreferrer">Espacenet ↗</a></p></div>
               </article>)}</div>)}
           {frontDoorTranslated && <p className={styles.fieldHint}>{t.translatedFrom}</p>}
           <div className={styles.formActions}><button className={styles.secondary} type="button" onClick={useInStudio}>Open in studio →</button></div>
@@ -735,6 +760,11 @@ export default function Home() {
       </section>
 
       {showStudio && (<>
+      {studioSources.length > 0 && <section className={styles.panel} aria-label="Selected research sources">
+        <h2>Selected research sources</h2><ul>{studioSources.map((record) =>
+          <li key={record.url}><a href={record.url} target="_blank" rel="noopener noreferrer">{record.title}</a> · {record.source}</li>)}</ul>
+        <button type="button" className={styles.secondary} onClick={downloadBrief}>Download brief with sources</button>
+      </section>}
       <section className={`${styles.hero} reveal`} aria-labelledby="page-title">
         <div>
           <p className={styles.eyebrow}>Research studio · provisional by design</p>
