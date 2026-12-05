@@ -166,8 +166,8 @@ export default function Home() {
 
   useEffect(() => {
     fetch("/api/session")
-      .then((response) => response.ok ? response.json() : { user: null })
-      .then((payload: { user?: SessionUser | null }) => setUser(payload.user ?? null))
+      .then((response) => response.ok ? response.json() as Promise<{ user?: SessionUser | null }> : { user: null })
+      .then((payload) => setUser(payload.user ?? null))
       .catch(() => setUser(null))
       .finally(() => setSessionReady(true));
 

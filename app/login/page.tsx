@@ -34,7 +34,8 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [returnTo, setReturnTo] = useState("/");
-  const [providers, setProviders] = useState<{ google: boolean; github: boolean; linkedin: boolean } | null>(null);
+  type Providers = { google: boolean; github: boolean; linkedin: boolean };
+  const [providers, setProviders] = useState<Providers | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -42,8 +43,8 @@ export default function LoginPage() {
     setReturnTo(safeReturnTo(params.get("return_to")));
     if (params.get("mode") === "signup") setMode("signup");
     fetch("/api/auth/providers")
-      .then((response) => response.ok ? response.json() : null)
-      .then((payload: { providers?: { google: boolean; github: boolean; linkedin: boolean } } | null) => {
+      .then((response) => response.ok ? response.json() as Promise<{ providers?: Providers }> : null)
+      .then((payload) => {
         // eslint-disable-next-line react-hooks/set-state-in-effect -- Provider availability is known only after the client fetch.
         setProviders(payload?.providers ?? { google: true, github: true, linkedin: true });
       })
@@ -72,7 +73,7 @@ export default function LoginPage() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data: { error?: string; returnTo?: string } = await response.json().catch(() => ({}));
+      const data = await response.json().catch(() => ({})) as { error?: string; returnTo?: string };
       if (!response.ok) {
         setError(data.error || "Something went wrong. Please try again.");
         setBusy(false);

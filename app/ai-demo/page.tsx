@@ -26,7 +26,9 @@ export default function InnovatorAiDemoPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ project: "innovator", consent: true, input: input.trim() }),
       });
-      const payload = await response.json();
+      const payload = await response.json() as {
+        message?: string; error?: string; choices?: Array<{ message?: { content?: unknown } }>;
+      };
       if (!response.ok) throw new Error(payload.message || payload.error || "The AI request failed.");
       const text = payload.choices?.[0]?.message?.content;
       if (typeof text !== "string" || !text.trim()) throw new Error("The model returned an empty response.");

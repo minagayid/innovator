@@ -372,7 +372,8 @@ async function arxiv(query: string): Promise<{ items: PaperItem[]; status: Sourc
   if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
   lastArxivAt = Date.now();
   const url = new URL("https://export.arxiv.org/api/query");
-  url.searchParams.set("search_query", `all:${query}`);
+  const phrase = /^[a-z]+(?: [a-z]+){1,2}$/i.test(query.trim());
+  url.searchParams.set("search_query", phrase ? `all:"${query.trim()}"` : `all:${query}`);
   url.searchParams.set("max_results", String(PAPER_PER_SOURCE_LIMIT));
   url.searchParams.set("sortBy", "relevance");
   // arXiv is slow and rate-limited (1 req/3s per IP): one attempt only,
@@ -490,7 +491,7 @@ const PATENTS_CACHE_TTL_MS = 60 * 60 * 1000;
  */
 export function googlePatentsPageUrl(query: string, page: number): URL {
   const url = new URL("https://patents.google.com/xhr/query");
-  url.searchParams.set("url", `q=${query}&page=${page}`);
+  url.searchParams.set("url", new URLSearchParams({ q: query, page: String(page) }).toString());
   return url;
 }
 
@@ -530,7 +531,7 @@ async function googlePatents(query: string): Promise<{ items: PatentItem[]; stat
     console.log("unified-search Google Patents failed", failure.status ?? "", failure.error ?? "");
     return { items: [], status: { source: "Google Patents", ok: false, status: failure.status, error: failure.error ?? "Google Patents request failed", count: 0 } };
   }
-  const items = dedupePatents(collected).slice(0, PATENT_TOTAL_LIMIT);
+  const items = dedupePatents(rankTopicRecords(query, collected)).slice(0, PATENT_TOTAL_LIMIT);
   patentsCache.set(key, { at: Date.now(), items });
   if (patentsCache.size > 50) patentsCache.delete(patentsCache.keys().next().value as string);
   return { items, status: { source: "Google Patents", ok: true, status: lastStatus, count: items.length } };
@@ -560,6 +561,34 @@ export function usptoStatus(): SourceStatus {
 }
 
 /* ---------------- combined search ---------------- */
+
+// Short English topic searches require support in the visible citation metadata.
+// Identifiers, other languages and long natural-language queries retain provider recall.
+function topicWords(text: string): Set<string> {
+  const words = text.toLowerCase().match(/[a-z0-9]+/g) || [];
+  return new Set(words.map((word) => word.length > 4 && word.endsWith("s") ? word.slice(0, -1) : word));
+}
+
+export function rankTopicRecords<T extends { title: string; abstract: string; url: string; type?: string }>(query: string, records: T[]): T[] {
+  if (!/^[a-z ]+$/i.test(query)) return records;
+  const terms = [...topicWords(query)].filter((word) => !["a", "an", "the", "in", "of", "for", "and", "on"].includes(word));
+  if (terms.length < 2 || terms.length > 3) return records;
+  return records.map((record) => {
+    const title = topicWords(record.title);
+    const summary = topicWords(record.abstract);
+    let score = 0;
+    for (const term of terms) {
+      if (title.has(term)) score += 3;
+      else if (summary.has(term)) score += 1;
+      else return { record, score: 0 };
+    }
+    // Patent snippets can mention many incidental applications.
+    if (record.type === "patent" && !terms.some((term) => title.has(term))) score = 0;
+    return { record, score };
+  }).filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score || a.record.url.localeCompare(b.record.url))
+    .map(({ record }) => record);
+}
 
 export function dedupePapers(items: PaperItem[]): PaperItem[] {
   const seen = new Set<string>();
@@ -599,7 +628,7 @@ export async function searchPapers(query: string): Promise<{ papers: PaperItem[]
   // whole search hostage to one slow index. A 503 is only returned when
   // NOTHING succeeded (handled by the route).
   await Promise.race([Promise.allSettled(jobs), new Promise((resolve) => setTimeout(resolve, 20000))]);
-  return { papers: dedupePapers(papers).slice(0, PAPER_TOTAL_LIMIT), statuses };
+  return { papers: dedupePapers(rankTopicRecords(query, papers)).slice(0, PAPER_TOTAL_LIMIT), statuses };
 }
 
 export async function searchPatents(query: string): Promise<{ patents: PatentItem[]; statuses: SourceStatus[] }> {

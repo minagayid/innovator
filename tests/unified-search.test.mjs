@@ -10,6 +10,7 @@ import {
   dedupePatents,
   epoOpsStatus,
   googlePatentsPageUrl,
+  rankTopicRecords,
   parseArxivXml,
   parseGooglePatents,
   usptoStatus,
@@ -129,4 +130,20 @@ test("front-door languages cover seven locales with distinct placeholders", () =
   assert.equal(detectQueryLanguage("太阳能电池板的问题"), "zh");
   assert.equal(detectQueryLanguage("सौर पैनल की समस्या"), "hi");
   assert.equal(detectQueryLanguage("solar panels"), "other");
+});
+
+test("short topic searches prioritize title evidence and preserve citation identifiers", () => {
+  for (const [query, title, unrelated] of [
+    ["rainwater harvesting", "Rainwater harvesting systems", "Tea planting method"],
+    ["solar panels", "Solar panel efficiency", "Drive panel for a window"],
+    ["urban heat islands", "Urban heat island mitigation", "Urban mobility"],
+  ]) {
+    const best = { id: "fixture-1", title, abstract: "", url: "https://example.org/1" };
+    const secondary = { id: "fixture-2", title: "A review", abstract: query, url: "https://example.org/2" };
+    const noise = { id: "fixture-3", title: unrelated, abstract: "", url: "https://example.org/3" };
+    assert.deepEqual(rankTopicRecords(query, [noise, secondary, best]), [best, secondary]);
+    assert.deepEqual(rankTopicRecords(query, [noise]), []);
+    assert.deepEqual(rankTopicRecords(query, [{ ...secondary, type: "patent" }]), []);
+    assert.deepEqual(rankTopicRecords("10.1234/example", [best]), [best]);
+  }
 });

@@ -82,7 +82,7 @@ async function callCloudflareFreeProvider(notes: string, category: string): Prom
   }
 }
 
-async function callPaidProvider(hasGemini: boolean, hasHuggingFace: boolean, notes: string, category: string): Promise<NextResponse> {
+async function callPaidProvider(geminiKey: string | undefined, hasHuggingFace: boolean, notes: string, category: string): Promise<NextResponse> {
   if (freeLlmSelected()) {
     const result = await freeLlmChat([
       { role: "system", content: DISCLOSURE_SYSTEM_PROMPT },
@@ -93,7 +93,7 @@ async function callPaidProvider(hasGemini: boolean, hasHuggingFace: boolean, not
     return callCloudflareFreeProvider(notes, category);
   }
   // Use one paid provider per request. A failed Gemini call does not fall through to OpenAI.
-  if (hasGemini) {
+  if (geminiKey) {
     const model = process.env.GEMINI_MODEL || "gemini-3.8-flash";
     const safeModel = /^[a-zA-Z0-9._-]{1,100}$/.test(model) ? model : "gemini-3.8-flash";
     try {
@@ -101,7 +101,7 @@ async function callPaidProvider(hasGemini: boolean, hasHuggingFace: boolean, not
         `https://generativelanguage.googleapis.com/v1beta/models/${safeModel}:generateContent`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
+          headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: DISCLOSURE_SYSTEM_PROMPT }] },
             contents: [{ role: "user", parts: [{ text: `Category: ${category || "unspecified"}\nNotes: ${notes}` }] }],
@@ -221,11 +221,11 @@ export async function POST(request: NextRequest) {
     return gated.allowed ? gated.value : NextResponse.json(buildFallbackDisclosure(notes, category));
   }
 
-  const hasGemini = Boolean(process.env.GEMINI_API_KEY);
+  const geminiKey = process.env.GEMINI_API_KEY;
   const hasHuggingFace = Boolean(process.env.HF_TOKEN);
   const hasOpenAI = Boolean(process.env.OPENAI_API_KEY);
   const configuredProvidersEnabled = process.env.DISCLOSURE_CONFIGURED_PROVIDER_ENABLED === "true";
-  if (!configuredProvidersEnabled || (!hasGemini && !hasHuggingFace && !hasOpenAI && !freeLlmSelected())) {
+  if (!configuredProvidersEnabled || (!geminiKey && !hasHuggingFace && !hasOpenAI && !freeLlmSelected())) {
     return callCloudflareFreeProvider(notes, category);
   }
 
@@ -237,7 +237,7 @@ export async function POST(request: NextRequest) {
   const gated = await runDisclosureProviderIfQuotaAllows(
     callerHash,
     getDatabase,
-    () => callPaidProvider(hasGemini, hasHuggingFace, notes, category),
+    () => callPaidProvider(geminiKey, hasHuggingFace, notes, category),
   );
   // Missing identity, missing D1, quota denials, and quota errors fail closed.
   if (!gated.allowed) return NextResponse.json(buildFallbackDisclosure(notes, category));

@@ -14,7 +14,7 @@ export type ManufacturingHandoff = {
   provenance: { evidence: "proposed"; source: "candidate-plus-user-input" };
   boundary: string;
   requirements: Array<{ item: string; provenance: "candidate" | "user-input" | "proposed"; acceptance: string }>;
-  componentRecords: Array<{ component: string; provenance: "candidate" | "user-input"; supplier: string; incomingInspection: string }>;
+  componentRecords: Array<{ component: string; provenance: "candidate" | "proposed"; supplier: string; incomingInspection: string }>;
   gates: Array<{ gate: string; holdPoint: string; reversalCriteria: string }>;
   exclusions: string[];
   unresolved: string[];
