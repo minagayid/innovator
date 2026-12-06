@@ -5,6 +5,7 @@ import { CSSProperties, FormEvent, useState } from "react";
 import styles from "./page.module.css";
 
 type ScholarPaper = {
+  source?: "OpenAlex" | "Crossref";
   id: string;
   title: string;
   authors: string[];
@@ -59,6 +60,7 @@ export default function ResearchLab() {
         venue: paper.venue,
         year: paper.year,
         abstract: paper.abstract,
+        references: [paper, ...related.slice(0, 8)],
         similar: related.map((item) => `${item.title}${item.year ? ` (${item.year})` : ""}`),
       }));
       setSeeded(true);
@@ -103,14 +105,14 @@ export default function ResearchLab() {
           <button className={styles.primary} type="submit" disabled={busy}>{busy ? "Searching…" : "Find similar research"}</button>
         </form>
 
-        {error && <p className={styles.error} role="alert">{error}</p>}
-        {busy && <p className={styles.notice} role="status">Checking the OpenAlex index…</p>}
+        {error && <><p className={styles.error} role="alert">{error}</p><Link className={styles.secondary} href="/">Open general search in Studio</Link></>}
+        {busy && <p className={styles.notice} role="status">Checking publication indexes…</p>}
 
         {paper && (
           <section className={`${styles.panel} reveal`} aria-live="polite">
             <div className={styles.panelHeader}>
               <div>
-                <p className={styles.kicker}>Seed paper · sourced record</p>
+                <p className={styles.kicker}>Seed paper · {paper.source ?? "sourced record"}</p>
                 <h2>{paper.title}</h2>
                 <p>{paper.authors.join(", ") || "authors unlisted"} · {paper.venue}{paper.year ? ` · ${paper.year}` : ""}{paper.citedBy !== null ? ` · ${paper.citedBy} citations` : ""}</p>
               </div>
@@ -129,7 +131,7 @@ export default function ResearchLab() {
             <div className={styles.grid}>
               {related.map((item, index) => (
                 <article className={`${styles.card} reveal`} style={{ "--d": `${index * 60}ms` } as CSSProperties} key={item.id}>
-                  <div className={styles.cardMeta}><b>OpenAlex</b><span>{item.year || "year unlisted"}</span>{item.citedBy !== null && <span>· {item.citedBy} citations</span>}</div>
+                  <div className={styles.cardMeta}><b>{item.source ?? "Indexed record"}</b><span>{item.year || "year unlisted"}</span>{item.citedBy !== null && <span>· {item.citedBy} citations</span>}</div>
                   <h3>{item.title}</h3>
                   <p>{item.venue} · {item.authors.slice(0, 3).join(", ") || "authors unlisted"}</p>
                   <a href={item.url} target="_blank" rel="noopener noreferrer">Open source ↗</a>
@@ -143,7 +145,7 @@ export default function ResearchLab() {
         {!paper && !busy && !error && (
           <section className={`${styles.hints} reveal`} style={{ "--d": "140ms" } as CSSProperties}>
             <article><strong>1 · Supply the paper</strong><p>Paste a DOI or link for an exact match, or a title for a best-effort match.</p></article>
-            <article><strong>2 · Review the neighborhood</strong><p>The lab pulls the closest related records from the OpenAlex index.</p></article>
+            <article><strong>2 · Review the neighborhood</strong><p>The lab pulls the closest related records from publication indexes.</p></article>
             <article><strong>3 · Seed the studio</strong><p>One click sends the paper and its neighborhood into your invention brief.</p></article>
           </section>
         )}

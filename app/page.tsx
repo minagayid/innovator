@@ -20,7 +20,9 @@ type PlanItem = { stage: string; action: string; output: string };
 type ManufacturingHandoff = { mode: string; boundary: string; requirements: Array<{ item: string; provenance: string; acceptance: string }>; componentRecords: Array<{ component: string; provenance: string; supplier: string; incomingInspection: string }>; gates: Array<{ gate: string; holdPoint: string; reversalCriteria: string }>; exclusions: string[]; unresolved: string[] };
 type RoleResponse = { role?: RoleName; mode?: string; provenance?: { provider?: string | null; model?: string | null; evidence?: string }; candidate?: RoleCandidate; committee?: CommitteeItem[]; plan?: PlanItem[]; result?: unknown };
 type StageId = "frame" | "bridge" | "challenge" | "test";
-type FrontDoorPaper = { id: string; title: string; authors: string[]; year: number | null; venue: string; url: string; source: string; abstract?: string };
+import { parseScholarReferences } from "./lib/scholar-handoff";
+
+type FrontDoorPaper = { id: string; title: string; authors: string[]; year: number | null; venue: string; url: string; source: string; doi?: string | null; abstract?: string };
 type FrontDoorPatent = { id: string; publication_number: string; title: string; abstract: string; inventors: string[]; assignee: string | null; url: string; linkouts: { googlePatents: string; patentscope: string; espacenet: string }; source: string };
 
 // Browser-native Web Speech API (free, client-side, no audio upload).
@@ -197,6 +199,8 @@ export default function Home() {
         sessionStorage.removeItem("innovator-paper-seed-v1");
         const seed: unknown = JSON.parse(seedRaw);
         if (isRecord(seed) && typeof seed.title === "string") {
+          const verifiedReferences = parseScholarReferences(seed.references);
+          if (verifiedReferences.length) setStudioSources(verifiedReferences);
           const venue = typeof seed.venue === "string" && seed.venue ? ` (${seed.venue}${typeof seed.year === "number" ? `, ${seed.year}` : ""})` : "";
           const sourceLines = [
             `Seed paper: ${seed.title}${venue}`,
@@ -669,7 +673,7 @@ export default function Home() {
   function downloadBrief() {
     const contents = draft.disclosure ? `${draft.disclosure.title}\n\n${buildBrief(draft)}\n\nPROPOSED SOLUTION:\n${draft.disclosure.solution}\n\nOPEN QUESTIONS:\n${draft.disclosure.missingQuestions.map((item) => `- ${item}`).join("\n")}` : buildBrief(draft);
     const references = studioSources.map((record) =>
-      [record.source, "publication_number" in record ? record.publication_number : record.id, record.title, record.url].join(" · "));
+      [record.source, "publication_number" in record ? record.publication_number : record.id, "doi" in record ? record.doi : null, record.title, record.url].filter(Boolean).join(" · "));
     const exportText = references.length ? contents + "\n\nSELECTED SOURCES:\n" + references.join("\n") : contents;
     const blob = new Blob([exportText], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
