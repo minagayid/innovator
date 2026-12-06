@@ -1,4 +1,5 @@
 import type { Plugin } from "vite";
+import { lookupScholar } from "../app/lib/scholar-lookup.ts";
 import { parseResearchQuery } from "../app/api/research/input.ts";
 import { searchPapers, searchPatents } from "../app/lib/unified-search.ts";
 
@@ -63,10 +64,16 @@ async function patentResponse(parameters: URLSearchParams): Promise<Response> {
   });
 }
 
+async function scholarResponse(parameters: URLSearchParams): Promise<Response> {
+  const {status, body} = await lookupScholar(parameters.get("paper") ?? "");
+  return json(body, status);
+}
+
 export function researchPreviewHandlers(): Map<string, (parameters: URLSearchParams) => Promise<Response>> {
   return new Map([
     ["/api/research", researchResponse],
     ["/api/patent", patentResponse],
+    ["/api/scholar", scholarResponse],
   ]);
 }
 
@@ -77,7 +84,7 @@ export function researchPreviewHandlers(): Map<string, (parameters: URLSearchPar
  * fetch cannot do outbound TLS through an egress proxy — it fails every
  * external call with `WRONG_VERSION_NUMBER`, which is exactly the silent
  * empty-results failure production showed. Node's fetch honours the proxy
- * and has working TLS, so /api/research and /api/patent are intercepted
+ * and has working TLS, so /api/research, /api/patent and /api/scholar are intercepted
  * here, in the Node preview-server process, before they reach Workerd.
  * All other traffic stays in Workerd. Gated by INNOVATOR_NODE_RESEARCH=1
  * (set in Dockerfile.vercel, mirroring the release/server-research-dec02

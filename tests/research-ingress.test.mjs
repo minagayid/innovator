@@ -21,11 +21,12 @@ function fakeResponse() {
   };
 }
 
-test("node ingress registers both unified search routes", () => {
+test("node ingress registers the unified search and Scholar routes", () => {
   const handlers = researchPreviewHandlers();
   assert.equal(handlers.has("/api/research"), true);
   assert.equal(handlers.has("/api/patent"), true);
-  assert.equal(handlers.size, 2);
+  assert.equal(handlers.has("/api/scholar"), true);
+  assert.equal(handlers.size, 3);
 });
 
 test("node ingress stays off without INNOVATOR_NODE_RESEARCH=1", () => {
@@ -88,4 +89,33 @@ test("a timed-out OpenAlex preserves the Crossref record; an outage returns 503"
   const outage = await search(parameters);
   assert.equal(outage.status, 503);
   assert.deepEqual((await outage.json()).results, []);
+});
+
+test("Scholar uses the Node ingress and retains an exact Crossref record", async (t) => {
+  const previous = process.env.INNOVATOR_NODE_RESEARCH;
+  process.env.INNOVATOR_NODE_RESEARCH = "1";
+  let crossrefRequests = 0;
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(input);
+    if (url.hostname === "api.openalex.org") return new Response(null, {status: 429});
+    assert.equal(url.hostname, "api.crossref.org");
+    crossrefRequests++;
+    return url.pathname === "/works" ? Response.json({message: {items: []}}) :
+      Response.json({message: {DOI: "10.0000/fixture", title: ["Synthetic urban shade study"]}});
+  });
+  try {
+    const server = fakeServer();
+    researchPreview().configurePreviewServer(server);
+    const response = fakeResponse();
+    await server.captured[0]({url: "/api/scholar?paper=10.0000%2Ffixture", method: "GET"}, response,
+      () => { throw new Error("Scholar should not fall through to Workerd"); });
+    assert.equal(response.statusCode, 200);
+    assert.equal(JSON.parse(response.body).paper.doi, "10.0000/fixture");
+    assert.equal(JSON.parse(response.body).source, "Crossref");
+    assert.equal(crossrefRequests, 2);
+    assert.equal(response.headers["Cache-Control"], "no-store");
+  } finally {
+    if (previous === undefined) delete process.env.INNOVATOR_NODE_RESEARCH;
+    else process.env.INNOVATOR_NODE_RESEARCH = previous;
+  }
 });
