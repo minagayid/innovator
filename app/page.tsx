@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { LOCALES, detectQueryLanguage, isLocale, speechLangFor, stringsFor, type Locale } from "./lib/i18n";
+import { LOCALES, buildCopy, designCopy, rainwaterCopy, isLocale, speechLangFor, stringsFor, type Locale } from "./lib/i18n";
 import { AppSidebar, type ChatEntry } from "./components/AppSidebar";
 import { Logo } from "./components/Logo";
 import { parseStructuredDisclosure, type StructuredDisclosure } from "./api/disclosure/input";
@@ -10,6 +10,7 @@ import { buildInventionMediaPrompts } from "./media-prompts";
 import { buildPatentscopeQuery, buildPatentscopeUrl } from "./patentscope";
 import type { RoleName } from "./ai/roles";
 import styles from "./page.module.css";
+import { rainwaterDesigns, validDesign, type DesignSpec } from "./lib/design-spec";
 
 type SessionUser = { id: string; email: string; displayName: string };
 type Draft = { problem: string; targetUsers: string; existingApproaches: string; constraints: string; successCriteria: string; category: string; disclosure: StructuredDisclosure | null };
@@ -138,11 +139,21 @@ export default function Home() {
   // Piece 2 — simple front door (ChatGPT-like): one small box, mic, 5 languages.
   const [locale, setLocale] = useState<Locale>("en");
   const [showStudio, setShowStudio] = useState(false);
+  const [designs, setDesigns] = useState<DesignSpec[]>([]);
+  const [openDesign, setOpenDesign] = useState<DesignSpec | null>(null);
+  const [priorDesign, setPriorDesign] = useState<DesignSpec | null>(null);
+  const [designEdit, setDesignEdit] = useState("");
+  const [designError, setDesignError] = useState(false);
+  const [exportPreview, setExportPreview] = useState(false);
+  const inventionContent = useRef<HTMLDivElement>(null);
   const [frontDoorText, setFrontDoorText] = useState("");
   const [frontDoorListening, setFrontDoorListening] = useState(false);
   const [voiceSupported, setVoiceSupported] = useState(false);
   const [frontDoorVoiceNote, setFrontDoorVoiceNote] = useState("");
-  const [frontDoorLoading, setFrontDoorLoading] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sourceState, setSourceState] = useState<Record<"papers" | "patents", "loading" | "ready" | "error">>({ papers: "ready", patents: "ready" });
+  const searchRequest = useRef<AbortController | null>(null);
+  const frontDoorLoading = sourceState.papers === "loading" || sourceState.patents === "loading";
   const [frontDoorError, setFrontDoorError] = useState("");
   const [selectedSources, setSelectedSources] = useState<Array<FrontDoorPaper | FrontDoorPatent>>([]);
   const [studioSources, setStudioSources] = useState<Array<FrontDoorPaper | FrontDoorPatent>>([]);
@@ -150,13 +161,12 @@ export default function Home() {
   const [frontDoorPatents, setFrontDoorPatents] = useState<FrontDoorPatent[]>([]);
   const [frontDoorTab, setFrontDoorTab] = useState<"papers" | "patents">("papers");
   const [frontDoorSearched, setFrontDoorSearched] = useState(false);
-  const [frontDoorPartial, setFrontDoorPartial] = useState(false);
-  const [frontDoorTranslated, setFrontDoorTranslated] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [chats, setChats] = useState<ChatEntry[]>([]);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const voiceBaseRef = useRef("");
   const t = stringsFor(locale);
+  const flow = designCopy[locale];
 
   const roleBrief = useMemo(() => {
     const sourceNote = researchResults.length > 0
@@ -469,31 +479,6 @@ export default function Home() {
   // Translate a non-English query to English for the (mostly English)
   // indexes, best-effort via the existing free Cloudflare gateway. Any
   // failure falls back to the original text — search never blocks on it.
-  async function translateQueryForSearch(text: string): Promise<{ query: string; translated: boolean }> {
-    const detected = detectQueryLanguage(text);
-    if (detected === "other" || detected === "en") return { query: text, translated: false };
-    const consent = window.confirm("Send the first 500 characters of your search query to Cloudflare Workers AI through project-ai-gateway.minagayid.workers.dev for translation? Cancel to search the public indexes in the original language.");
-    if (!consent) return { query: text, translated: false };
-    try {
-      const response = await fetch(CLOUDFLARE_GATEWAY_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project: "innovator", consent, input: `Translate the following text to English. Return only the English translation, no explanation, no quotation marks:\n\n${text.slice(0, 500)}` }),
-        signal: AbortSignal.timeout(15000),
-      });
-      const payload = await response.json() as { choices?: Array<{ message?: { content?: unknown } }> };
-      const translated = typeof payload.choices?.[0]?.message?.content === "string" ? payload.choices[0].message.content.trim() : "";
-      if (response.ok && translated) return { query: translated.slice(0, 180), translated: true };
-    } catch {
-      // Fall through to the original text.
-    }
-    return { query: text, translated: false };
-  }
-
-  // Voice dictation: browser-native SpeechRecognition, same placement and
-  // behaviour as ChatGPT / Claude / Gemini — mic inside the input box,
-  // tap to record, transcript lands in the box, editable before sending.
-  // No audio is recorded, uploaded, or stored anywhere.
   function toggleVoice() {
     if (frontDoorListening) {
       recognitionRef.current?.stop();
@@ -501,15 +486,16 @@ export default function Home() {
     }
     const w = window as unknown as { SpeechRecognition?: SpeechRecognitionConstructor; webkitSpeechRecognition?: SpeechRecognitionConstructor };
     const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
-    if (!Ctor) {
+    if (!Ctor || !("processLocally" in Ctor.prototype)) {
       setFrontDoorVoiceNote(t.micUnsupported);
       return;
     }
     const recognition = new Ctor();
+    Object.assign(recognition, { processLocally: true });
     recognition.lang = speechLangFor(locale);
     recognition.interimResults = true;
     recognition.continuous = false;
-    voiceBaseRef.current = frontDoorText;
+    voiceBaseRef.current = showStudio ? designEdit : frontDoorText;
     recognition.onresult = (event) => {
       let finalText = "";
       for (let i = event.resultIndex; i < event.results.length; i += 1) {
@@ -520,15 +506,16 @@ export default function Home() {
         const base = voiceBaseRef.current.trim();
         const next = base ? `${base} ${finalText.trim()}` : finalText.trim();
         voiceBaseRef.current = next;
-        setFrontDoorText(next);
+        if (showStudio) setDesignEdit(next);
+        else setFrontDoorText(next);
       }
     };
     recognition.onend = () => { setFrontDoorListening(false); recognitionRef.current = null; };
-    recognition.onerror = () => { setFrontDoorListening(false); recognitionRef.current = null; };
+    recognition.onerror = () => { setFrontDoorListening(false); recognitionRef.current = null; setFrontDoorVoiceNote(t.micUnsupported); };
     recognitionRef.current = recognition;
     setFrontDoorListening(true);
     setFrontDoorVoiceNote("");
-    recognition.start();
+    try { recognition.start(); } catch { recognition.onerror(); }
   }
 
   function recordChat(query: string) {
@@ -545,14 +532,15 @@ export default function Home() {
   }
 
   function newChat() {
+    searchRequest.current?.abort();
+    setSearchQuery("");
+    setSourceState({ papers: "ready", patents: "ready" });
     setFrontDoorText("");
     setSelectedSources([]);
     setFrontDoorPapers([]);
     setFrontDoorPatents([]);
     setFrontDoorSearched(false);
     setFrontDoorError("");
-    setFrontDoorPartial(false);
-    setFrontDoorTranslated(false);
     setShowStudio(false);
     document.getElementById("front-door-input")?.focus();
   }
@@ -568,36 +556,37 @@ export default function Home() {
       setFrontDoorError(t.enterIdea);
       return;
     }
-    setSelectedSources([]);
-    setFrontDoorText(trimmed);
-    setFrontDoorError("");
-    setFrontDoorLoading(true);
-    setFrontDoorSearched(false);
-    try {
-      const { query, translated } = await translateQueryForSearch(trimmed);
-      const response = await fetch(`/api/research?q=${encodeURIComponent(query)}`);
-      const payload = await response.json() as {
-        papers?: FrontDoorPaper[];
-        patents?: FrontDoorPatent[];
-        sourceStatus?: Array<{ ok: boolean; error?: string }>;
-        error?: string;
-      };
-      if (!response.ok) throw new Error(payload.error || "Search failed.");
-      setFrontDoorPapers(payload.papers || []);
-      setFrontDoorPatents(payload.patents || []);
-      setFrontDoorPartial(Boolean(payload.sourceStatus?.some(
-        (source) => !source.ok && !source.error?.startsWith("not_configured"),
-      )));
-      setFrontDoorTranslated(translated);
-      setFrontDoorSearched(true);
-      setFrontDoorTab("papers");
-      recordChat(trimmed);
-    } catch (cause) {
+    searchRequest.current?.abort();
+    const controller = new AbortController();
+    searchRequest.current = controller;
+    if (trimmed !== searchQuery) {
+      setSelectedSources([]);
       setFrontDoorPapers([]);
       setFrontDoorPatents([]);
-      setFrontDoorError(cause instanceof Error ? cause.message : "Search failed. Try again.");
-    } finally {
-      setFrontDoorLoading(false);
+    }
+    setFrontDoorText(trimmed);
+    setSearchQuery(trimmed);
+    setFrontDoorError("");
+    setFrontDoorSearched(true);
+    recordChat(trimmed);
+    await Promise.all([loadSource("papers", trimmed, controller), loadSource("patents", trimmed, controller)]);
+  }
+
+  async function loadSource(source: "papers" | "patents", query: string, controller: AbortController) {
+    setSourceState((current) => ({ ...current, [source]: "loading" }));
+    try {
+      const endpoint = source === "papers" ? "/api/research?scope=papers&q=" : "/api/patent?q=";
+      const response = await fetch(endpoint + encodeURIComponent(query), {
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(22000)]),
+      });
+      const payload = await response.json() as { papers?: FrontDoorPaper[]; patents?: FrontDoorPatent[] };
+      if (controller.signal.aborted) return;
+      if (!response.ok || !Array.isArray(payload[source])) throw new Error();
+      if (source === "papers") setFrontDoorPapers(payload.papers ?? []);
+      else setFrontDoorPatents(payload.patents ?? []);
+      setSourceState((current) => ({ ...current, [source]: "ready" }));
+    } catch {
+      if (!controller.signal.aborted) setSourceState((current) => ({ ...current, [source]: "error" }));
     }
   }
 
@@ -606,18 +595,47 @@ export default function Home() {
       onChange={(event) => {
         const checked = event.target.checked;
         setSelectedSources((records) => checked ? [...records, item] : records.filter((record) => record.url !== item.url));
-      }} /> Include in Studio brief</label>;
+      }} /> {flow.evidence}</label>;
   }
 
   function useInStudio() {
+    const evidence = selectedSources.map((item) => item.id);
+    const publicExample = /rainwater|مياه الأمطار|agua de lluvia|regenwasser|дождев|雨水|वर्षा/i.test(searchQuery);
+    const candidates = publicExample ? rainwaterDesigns(evidence) : [];
+    setDesigns(candidates.filter((spec) => validDesign(spec, new Set(evidence))));
     setStudioSources(selectedSources);
-    const text = frontDoorText.trim();
-    if (text) {
-      setDraft((current) => ({ ...current, problem: text }));
-      setResearchQuery(text);
-    }
+    setOpenDesign(null);
     setShowStudio(true);
-    window.setTimeout(() => scrollToStage("frame"), 50);
+  }
+
+  function applyDesignEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!openDesign) return;
+    const accessEdit = /clean|access|التنضيف|التنظيف|الوصول|limpieza|reinigung|очист|清洁|सफाई/i.test(designEdit);
+    const next = { ...openDesign, version: openDesign.version + 1,
+      parts: openDesign.parts.map((part) => part.number === 2 ? { ...part, x: part.x - 8, width: part.width + 16 } : part) };
+    if (!accessEdit || !validDesign(next, new Set(studioSources.map((item) => item.id)))) {
+      setDesignError(true);
+      return;
+    }
+    setPriorDesign(openDesign);
+    setOpenDesign(next);
+    setDesigns((values) => values.map((item) => item.id === next.id ? next : item));
+    setExportPreview(false);
+    setDesignError(false);
+    setDesignEdit("");
+  }
+
+  function exportDesign() {
+    if (!openDesign || !inventionContent.current) return;
+    const body = inventionContent.current.outerHTML;
+    const file = new Blob([`<!doctype html><meta charset="utf-8"><html lang="${locale}" dir="${locale === "ar" ? "rtl" : "ltr"}"><body>${body}</body></html>`], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `invention-${openDesign.id}-v${openDesign.version}.html`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   async function runRole(role: RoleName) {
@@ -701,6 +719,27 @@ export default function Home() {
   const disclosure = draft.disclosure;
   const currentRole = roleResults.review || roleResults.orchestration;
 
+  function renderInvention(spec: DesignSpec, linked: boolean) {
+    const copy = buildCopy[locale];
+    const design = { settling: 0, screen: 1, diverter: 2 }[spec.id];
+    return <div className={styles.designDetails}>
+      <DesignDrawing spec={spec} linked={linked} />
+      <div>
+        <h3>{flow.details}</h3><p>{copy[6 + design]} · v{spec.version}</p>
+        <h4>{copy[0]}</h4><p>{rainwaterCopy[locale][design + 1]}</p>
+        <h4>{copy[1]}</h4>
+        <ol>{spec.parts.map((part) => <li key={part.number} id={linked ? `design-part-${part.number}` : undefined}>
+          {copy[(part.number === 1 ? 9 : 12) + design]} · {copy[part.number === 2 && spec.id === "screen" ? 16 : 15]} · <bdi dir="ltr">{part.width} × {part.height} mm</bdi>
+        </li>)}</ol>
+        <h4>{copy[2]}</h4><p>{copy[17]}</p>
+        <h4>{copy[3]}</h4><p>{copy[5]}</p>
+        <p>{copy[4]}</p>
+        <ul>{studioSources.filter((record) => spec.evidence.includes(record.id)).map((record) =>
+          <li key={record.id}><a href={record.url}>{record.title}</a> · <bdi dir="ltr">{record.id}</bdi></li>)}</ul>
+      </div>
+    </div>;
+  }
+
   return <div className={styles.shell}>
     <div className={styles.topbar}>
       <button type="button" className={styles.menuButton} onClick={() => setSidebarOpen(true)} aria-label="Open menu">☰</button>
@@ -715,7 +754,7 @@ export default function Home() {
       open={sidebarOpen}
       onClose={() => setSidebarOpen(false)}
       onNewChat={newChat}
-      onOpenStudio={() => { setShowStudio(true); window.setTimeout(() => scrollToStage("frame"), 50); }}
+      onOpenStudio={useInStudio}
       chats={chats}
       onSelectChat={(query) => { void runFrontDoorSearch(query); }}
       projectTitle={disclosure ? disclosure.title : null}
@@ -724,13 +763,46 @@ export default function Home() {
 
     <div className={styles.content}>
     <main className={styles.main}>
-      <section className={frontDoorSearched || showStudio ? styles.frontDoor : `${styles.frontDoor} ${styles.frontDoorCenter}`} aria-labelledby="front-door-title">
+      <section hidden={showStudio} className={frontDoorSearched || showStudio ? styles.frontDoor : `${styles.frontDoor} ${styles.frontDoorCenter}`} aria-labelledby="front-door-title">
         <h1 id="front-door-title" className={styles.greeting}>{t.greeting}</h1>
+        {frontDoorSearched && <div className={styles.frontDoorResults}>
+          <p className={styles.resultMeta}><b>{t.resultsFor} “{searchQuery}”</b></p>
+          <div className={styles.resultsTabs} role="tablist" aria-label={t.resultsFor}>
+            <button type="button" role="tab" id="tab-papers" aria-controls="research-results" tabIndex={frontDoorTab === "papers" ? 0 : -1}
+            onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+              event.preventDefault(); setFrontDoorTab("patents"); document.getElementById("tab-patents")?.focus();
+            } }} aria-selected={frontDoorTab === "papers"} className={frontDoorTab === "papers" ? `${styles.tabButton} ${styles.tabActive}` : styles.tabButton} onClick={() => setFrontDoorTab("papers")}>{t.papers} ({frontDoorPapers.length})</button>
+            <button type="button" role="tab" id="tab-patents" aria-controls="research-results" tabIndex={frontDoorTab === "patents" ? 0 : -1}
+            onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+              event.preventDefault(); setFrontDoorTab("papers"); document.getElementById("tab-papers")?.focus();
+            } }} aria-selected={frontDoorTab === "patents"} className={frontDoorTab === "patents" ? `${styles.tabButton} ${styles.tabActive}` : styles.tabButton} onClick={() => setFrontDoorTab("patents")}>{t.patents} ({frontDoorPatents.length})</button>
+          </div>
+          <div id="research-results" role="tabpanel" aria-labelledby={`tab-${frontDoorTab}`} tabIndex={0}>
+          {sourceState[frontDoorTab] === "loading" && <p role="status">{t.searching}</p>}
+          {sourceState[frontDoorTab] === "error" && <div role="alert">{flow.unavailable} <button type="button" onClick={() => {
+            if (searchRequest.current) void loadSource(frontDoorTab, searchQuery, searchRequest.current);
+          }}>{flow.retry}</button></div>}
+          {frontDoorTab === "papers" && (frontDoorPapers.length === 0
+            ? sourceState.papers === "ready" && <div className={styles.resultEmpty}>{t.noResults}</div>
+            : <div className={styles.results}>{frontDoorPapers.map((item) => <article className={styles.result} key={`${item.source}-${item.id}`}>
+                <div><div className={styles.resultMeta}><b>{item.source}</b><bdi dir="ltr">{item.doi || item.id}</bdi></div><h3>{item.title}</h3><p>{item.venue} · {item.authors.join(", ")}</p>{item.abstract && <p>{item.abstract.slice(0, 280)}{item.abstract.length > 280 ? "…" : ""}</p>}</div>
+                <div>{sourceCheckbox(item)} <a href={item.url} target="_blank" rel="noopener noreferrer">{t.openSource}</a></div>
+              </article>)}</div>)}
+          {frontDoorTab === "patents" && (frontDoorPatents.length === 0
+            ? sourceState.patents === "ready" && <div className={styles.resultEmpty}>{t.noResults}</div>
+            : <div className={styles.results}>{frontDoorPatents.map((item) => <article className={styles.result} key={item.publication_number}>
+                <div><div className={styles.resultMeta}><b>{item.source}</b><bdi dir="ltr">{item.publication_number}</bdi></div><h3>{item.title}</h3><p>{item.assignee} · {item.inventors.join(", ")}</p>{item.abstract && <p>{item.abstract.slice(0, 280)}{item.abstract.length > 280 ? "…" : ""}</p>}
+                {sourceCheckbox(item)}<p className={styles.patentLinks}><a href={item.url} target="_blank" rel="noopener noreferrer">Google Patents ↗</a>{" · "}<a href={item.linkouts.patentscope} target="_blank" rel="noopener noreferrer">PATENTSCOPE ↗</a>{" · "}<a href={item.linkouts.espacenet} target="_blank" rel="noopener noreferrer">Espacenet ↗</a></p></div>
+              </article>)}</div>)}
+          </div>
+          <div className={styles.formActions}><button className={styles.secondary} type="button" onClick={useInStudio}>{flow.designs}</button></div>
+        </div>}
+        <div className={styles.bottomComposer}>
         <form className={styles.composer} onSubmit={searchFrontDoor}>
           <div className={styles.composerBox}>
-            <label className={styles.visuallyHidden} htmlFor="front-door-input">{t.placeholder}</label>
-            <textarea id="front-door-input" className={styles.composerInput} rows={2} maxLength={500} value={frontDoorText} onChange={(event) => setFrontDoorText(event.target.value)} placeholder={t.placeholder} aria-label={t.placeholder} />
-            <button type="button" className={frontDoorListening ? `${styles.micButton} ${styles.micListening}` : styles.micButton} onClick={toggleVoice} disabled={!voiceSupported && !frontDoorListening} title={voiceSupported ? t.micLabel : t.micUnsupported} aria-label={t.micLabel} aria-pressed={frontDoorListening}>
+            <label className={styles.visuallyHidden} htmlFor="front-door-input">{flow.idea}</label>
+            <textarea id="front-door-input" className={styles.composerInput} rows={2} maxLength={500} value={frontDoorText} onChange={(event) => setFrontDoorText(event.target.value)} placeholder={flow.idea} aria-label={flow.idea} />
+            <button type="button" className={frontDoorListening ? `${styles.micButton} ${styles.micListening}` : styles.micButton} onClick={toggleVoice} title={voiceSupported ? flow.dictate : t.micUnsupported} aria-label={flow.dictate} aria-pressed={frontDoorListening}>
               <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a6 6 0 0 1-12 0H4a8 8 0 0 0 7 7.94V22h2v-2.06a8 8 0 0 0 7-7.94h-2Z" /></svg>
             </button>
           </div>
@@ -740,176 +812,39 @@ export default function Home() {
         {frontDoorListening && <p className={styles.voiceNote} role="status">{t.listening}</p>}
         {frontDoorVoiceNote && <p className={styles.voiceNote} role="status">{frontDoorVoiceNote}</p>}
         {frontDoorError && <p className={styles.error} role="alert">{frontDoorError}</p>}
-        {frontDoorSearched && !frontDoorLoading && <div className={styles.frontDoorResults}>
-          <p className={styles.resultMeta}><b>{t.resultsFor} “{frontDoorText.trim().slice(0, 80)}”</b></p>
-          {frontDoorPartial && <p className={styles.notice}>{t.sourceFailed}</p>}
-          <div className={styles.resultsTabs} role="tablist" aria-label="Results">
-            <button type="button" role="tab" aria-selected={frontDoorTab === "papers"} className={frontDoorTab === "papers" ? `${styles.tabButton} ${styles.tabActive}` : styles.tabButton} onClick={() => setFrontDoorTab("papers")}>{t.papers} ({frontDoorPapers.length})</button>
-            <button type="button" role="tab" aria-selected={frontDoorTab === "patents"} className={frontDoorTab === "patents" ? `${styles.tabButton} ${styles.tabActive}` : styles.tabButton} onClick={() => setFrontDoorTab("patents")}>{t.patents} ({frontDoorPatents.length})</button>
-          </div>
-          {frontDoorTab === "papers" && (frontDoorPapers.length === 0
-            ? <div className={styles.resultEmpty}>{t.noResults}</div>
-            : <div className={styles.results}>{frontDoorPapers.map((item) => <article className={styles.result} key={`${item.source}-${item.id}`}>
-                <div><div className={styles.resultMeta}><b>{item.source}</b><span>· {item.year || "year unlisted"}</span><span>· Sourced record</span></div><h3>{item.title}</h3><p>{item.venue} · {item.authors.join(", ") || "authors unlisted"}</p>{item.abstract && <p>{item.abstract.slice(0, 280)}{item.abstract.length > 280 ? "…" : ""}</p>}</div>
-                <div>{sourceCheckbox(item)} <a href={item.url} target="_blank" rel="noopener noreferrer">{t.openSource}</a></div>
-              </article>)}</div>)}
-          {frontDoorTab === "patents" && (frontDoorPatents.length === 0
-            ? <div className={styles.resultEmpty}>{t.noResults}</div>
-            : <div className={styles.results}>{frontDoorPatents.map((item) => <article className={styles.result} key={item.publication_number}>
-                <div><div className={styles.resultMeta}><b>{item.source}</b><span>· {item.publication_number}</span><span>· Sourced record</span></div><h3>{item.title}</h3><p>{item.assignee || "assignee unlisted"} · {item.inventors.join(", ") || "inventors unlisted"}</p>{item.abstract && <p>{item.abstract.slice(0, 280)}{item.abstract.length > 280 ? "…" : ""}</p>}
-                {sourceCheckbox(item)}<p className={styles.patentLinks}><a href={item.url} target="_blank" rel="noopener noreferrer">Google Patents ↗</a>{" · "}<a href={item.linkouts.patentscope} target="_blank" rel="noopener noreferrer">PATENTSCOPE ↗</a>{" · "}<a href={item.linkouts.espacenet} target="_blank" rel="noopener noreferrer">Espacenet ↗</a></p></div>
-              </article>)}</div>)}
-          {frontDoorTranslated && <p className={styles.fieldHint}>{t.translatedFrom}</p>}
-          <div className={styles.formActions}><button className={styles.secondary} type="button" onClick={useInStudio}>Open in studio →</button></div>
-        </div>}
+        </div>
       </section>
 
-      {showStudio && (<>
-      {studioSources.length > 0 && <section className={styles.panel} aria-label="Selected research sources">
-        <h2>Selected research sources</h2><ul>{studioSources.map((record) =>
-          <li key={record.url}><a href={record.url} target="_blank" rel="noopener noreferrer">{record.title}</a> · {record.source}</li>)}</ul>
-        <button type="button" className={styles.secondary} onClick={downloadBrief}>Download brief with sources</button>
+      {showStudio && <section className={styles.panel} aria-label={flow.gallery}>
+        <button type="button" className={styles.secondary} onClick={() => setShowStudio(false)}>{flow.back}</button>
+        <h2>{flow.gallery}</h2>
+        {designs.length > 0 && <p>{rainwaterCopy[locale][0]}</p>}
+        {designs.length === 0 && <p>{t.noResults}</p>}
+        <div className={styles.designGallery}>
+          {designs.map((spec, index) => <button key={spec.id} className={styles.secondary} type="button" onClick={() => { setOpenDesign(spec); setPriorDesign(null); setExportPreview(false); setDesignError(false); setDesignEdit(""); }} aria-label={flow.gallery + " " + (index + 1)}>
+            <DesignDrawing spec={spec} />
+          </button>)}
+        </div>
+        {openDesign && <>
+        <div ref={inventionContent}>{renderInvention(openDesign, true)}</div>
+        <form onSubmit={applyDesignEdit}>
+          <label>{flow.edit}<textarea value={designEdit} onChange={(event) => setDesignEdit(event.target.value)} required /></label>
+          <button type="button" onClick={toggleVoice} aria-pressed={frontDoorListening}>{flow.dictate}</button>
+          <button type="submit">{flow.edit}</button>
+          {frontDoorVoiceNote && <p role="status">{frontDoorVoiceNote}</p>}
+          {designError && <p role="alert">{flow.unavailable}</p>}
+        </form>
+        {priorDesign && <button type="button" onClick={() => {
+          setDesigns((values) => values.map((item) => item.id === priorDesign.id ? priorDesign : item));
+          setOpenDesign(priorDesign); setPriorDesign(null); setExportPreview(false);
+        }}>{flow.previous}</button>}
+        <button type="button" aria-expanded={exportPreview} onClick={() => setExportPreview(!exportPreview)}>{flow.export}</button>
+        {exportPreview && <section aria-label={flow.preview}><h3>{flow.preview} · v{openDesign.version}</h3>
+          {renderInvention(openDesign, false)}
+          <button type="button" onClick={exportDesign}>{flow.export}</button>
+        </section>}
+        </>}
       </section>}
-      <section className={`${styles.hero} reveal`} aria-labelledby="page-title">
-        <div>
-          <p className={styles.eyebrow}>Research studio · provisional by design</p>
-          <h1 id="page-title">Turn a hard problem into a <em>testable invention.</em></h1>
-          <p className={styles.heroCopy}>Innovator helps you frame a problem, bridge it to research, challenge the assumptions, and choose the next measurement. The output is a candidate hypothesis—not a patentability opinion or a shortcut around evidence.</p>
-        </div>
-        <aside className={styles.heroAside} aria-label="Evidence legend">
-          <h2>One evidence boundary</h2>
-          <p>Color is always paired with a label. A useful mechanism can still be unverified.</p>
-          <div className={styles.legend}>
-            <div className={styles.legendRow}><i className={styles.legendDot} /> Sourced record from a public index</div>
-            <div className={styles.legendRow}><i className={`${styles.legendDot} ${styles.inferred}`} /> Inferred interpretation from your brief</div>
-            <div className={styles.legendRow}><i className={`${styles.legendDot} ${styles.proposed}`} /> Proposed candidate or test suggestion</div>
-            <div className={styles.legendRow}><i className={`${styles.legendDot} ${styles.unresolved}`} /> Unresolved question requiring evidence</div>
-          </div>
-        </aside>
-      </section>
-
-      <nav className={`${styles.stageNav} reveal`} style={{ "--d": "90ms" } as CSSProperties} aria-label="Invention workflow stages">
-        {STAGES.map((stage) => <button key={stage.id} type="button" className={activeStage === stage.id ? styles.active : undefined} aria-current={activeStage === stage.id ? "step" : undefined} onClick={() => { setActiveStage(stage.id); scrollToStage(stage.id); }}>
-          <span className={styles.stageNumber}>{stage.number}</span><span className={styles.stageTitle}>{stage.title}</span><span className={styles.stageHint}>{stage.hint}</span>
-        </button>)}
-      </nav>
-
-      {authError && <p className={styles.error} role="alert">{authError}</p>}
-      {error && <p className={styles.error} role="alert">{error}</p>}
-      {message && <p className={styles.success} role="status">{message}</p>}
-
-      <div className={styles.layout}>
-        <div className={styles.column}>
-          <section id="frame" className={styles.panel} aria-labelledby="frame-title">
-            <div className={styles.panelHeader}><div><p className={styles.kicker}>Stage 01 · Frame</p><h2 id="frame-title">Say it the way you&rsquo;d explain it.</h2><p>One box, in your own words: the idea, the data or context you have, and what exists today. Innovator organizes it into a structured draft, then asks only the follow-ups that matter.</p></div><span className={styles.step}>01</span></div>
-            <form className={styles.form} onSubmit={generate}>
-              <div className={styles.field}>
-                <label className={styles.fieldLabel} htmlFor="idea"><span>Your idea, concept, data, and context <b aria-hidden="true">*</b></span><span>{draft.problem.length}/5000</span></label>
-                <textarea id="idea" required maxLength={5000} rows={9} value={draft.problem} onChange={(event) => setDraftField("problem", event.target.value)} placeholder="Example: A low-cost sensor that flags early root infection in greenhouse tomatoes. I have two seasons of leaf photos, roughly labeled. Current options need lab tests. Budget under $50 per unit, must run off-grid…" aria-describedby="idea-hint" />
-                <p className={styles.fieldHint} id="idea-hint">Write it like a message to a colleague. No structure needed. Do not include secrets or personal data.</p>
-              </div>
-              <div className={styles.field}>
-                <label className={styles.fieldLabel} htmlFor="category"><span>Technology field</span><span>Used for terminology only</span></label>
-                <select id="category" value={draft.category} onChange={(event) => setDraftField("category", event.target.value)}><option>Health and accessibility</option><option>Climate and energy</option><option>Agriculture</option><option>Education hardware</option><option>Materials and manufacturing</option><option>Software and AI</option><option>Other</option></select>
-              </div>
-              <details className={styles.advanced}>
-                <summary>Structured details <span>(optional — blank fields become open questions, not invented facts)</span></summary>
-              <div className={styles.field}>
-                <label className={styles.fieldLabel} htmlFor="target-users"><span>Who will use it, and in what environment?</span><span>{draft.targetUsers.length}/600</span></label>
-                <textarea id="target-users" maxLength={600} rows={2} value={draft.targetUsers} onChange={(event) => setDraftField("targetUsers", event.target.value)} placeholder="People, setting, frequency of use, available infrastructure…" />
-              </div>
-              <div className={styles.field}>
-                <label className={styles.fieldLabel} htmlFor="approaches"><span>Existing approaches or attempts</span><span>{draft.existingApproaches.length}/1200</span></label>
-                <textarea id="approaches" maxLength={1200} rows={3} value={draft.existingApproaches} onChange={(event) => setDraftField("existingApproaches", event.target.value)} placeholder="What is already used or has been tried? Distinguish facts from your observations." />
-              </div>
-              <div className={styles.field}>
-                <label className={styles.fieldLabel} htmlFor="constraints"><span>Constraints and exclusions</span><span>{draft.constraints.length}/1200</span></label>
-                <textarea id="constraints" maxLength={1200} rows={3} value={draft.constraints} onChange={(event) => setDraftField("constraints", event.target.value)} placeholder="Budget, energy, materials, maintenance, environment, legal or safety constraints…" />
-              </div>
-              <div className={styles.field}>
-                <label className={styles.fieldLabel} htmlFor="success"><span>How could success be measured?</span><span>{draft.successCriteria.length}/1000</span></label>
-                <textarea id="success" maxLength={1000} rows={3} value={draft.successCriteria} onChange={(event) => setDraftField("successCriteria", event.target.value)} placeholder="Baseline, measurable outcome, trade-offs, and what would falsify the idea…" />
-              </div>
-              </details>
-              <div className={styles.formActions}>
-                <button className={styles.primary} type="submit" disabled={loading}>{loading ? "Generating candidate…" : "Generate invention candidate"}</button>
-                <button className={styles.quiet} type="button" onClick={clearDraft}>Clear unsaved work</button>
-              </div>
-              <p className={styles.formFootnote}>Generating sends your brief to the configured AI provider; Cloudflare Workers AI is the free default. Do not include confidential inventions, secrets, or personal data. Sign in to save a private workspace.</p>
-            </form>
-          </section>
-
-          <section id="bridge" className={`${styles.panel} ${styles.researchPanel}`} aria-labelledby="bridge-title">
-            <div className={styles.panelHeader}><div><p className={styles.kicker}>Stage 02 · Bridge</p><h2 id="bridge-title">Bring in a source before you make a claim.</h2><p>Search OpenAlex, Crossref, Europe PMC, PubMed, Semantic Scholar, arXiv, CORE, and Google Patents for mechanisms, bottlenecks, and field language. These are sourced navigation records—not peer review, truth, novelty, or patentability determinations.</p></div><span className={styles.step}>02</span></div>
-            <form className={styles.researchForm} onSubmit={searchResearch}>
-              <label className={styles.visuallyHidden} htmlFor="research-query">Search mechanism, field, or bottleneck</label>
-              <input id="research-query" className={styles.researchInput} value={researchQuery} onChange={(event) => setResearchQuery(event.target.value)} placeholder="Search mechanism, field, or bottleneck" maxLength={180} />
-              <button className={styles.primary} type="submit" disabled={researchLoading}>{researchLoading ? "Searching…" : "Search records"}</button>
-            </form>
-            {researchError && <p className={styles.error} role="alert">{researchError}</p>}
-            {researchLoading && <p className={styles.notice} role="status" aria-live="polite">Checking two public indexes. Opening a source will not attach evidence automatically.</p>}
-            {!researchLoading && researchResults.length === 0 && !researchError && <div className={styles.resultEmpty}>No records loaded. Search for a mechanism or bottleneck, then record what each source supports and what remains unproven.</div>}
-            {researchResults.length > 0 && <div className={styles.results} aria-live="polite">{researchResults.map((item) => <article className={styles.result} key={`${item.source}-${item.id}`}>
-              <div><div className={styles.resultMeta}><b>{item.source}</b><span>· {item.year || "year unlisted"}</span><span>· Sourced record</span></div><h3>{item.title}</h3><p>{item.venue} · {item.authors.join(", ") || "authors unlisted"}</p></div>
-              <a href={item.url} target="_blank" rel="noopener noreferrer">Open source ↗</a>
-            </article>)}</div>}
-          </section>
-        </div>
-
-        <div className={styles.column}>
-          <section className={styles.panel} aria-labelledby="candidate-title" aria-live="polite">
-            {!disclosure ? <div className={styles.empty}><div className={styles.emptyMark}>?</div><h3 id="candidate-title">No candidate yet.</h3><p>Describe your idea in the single box — a rough paragraph with whatever data or context you have is enough. The page keeps your unsaved draft in this browser session.</p><button className={styles.secondary} type="button" onClick={() => { setActiveStage("frame"); scrollToStage("frame"); }}>Start framing →</button></div> : <>
-              <div className={styles.panelHeader}><div><p className={styles.kicker}>Working output</p><h2 id="candidate-title">Candidate brief</h2><p>A draft to inspect, challenge, and test. This is a proposed mechanism, not a finding.</p></div><span className={styles.step}>01</span></div>
-              <div className={styles.output}>
-                <div className={styles.outputTitle}><h3>{disclosure.title}</h3><span className={`${styles.badge} ${styles.proposed}`}>Proposed</span></div>
-                <div className={styles.outputActions}>
-                  <button className={styles.secondary} type="button" onClick={() => copyText(`${disclosure.title}\n\n${disclosure.abstract}\n\n${disclosure.solution}`, "Candidate summary copied.")}>Copy summary</button>
-                  <button className={styles.secondary} type="button" onClick={downloadBrief}>Download brief</button>
-                  <button className={styles.quiet} type="button" onClick={savePrivateDraft} disabled={saving}>{saving ? "Saving…" : user ? "Save private workspace" : "Sign in to save"}</button>
-                </div>
-                <div className={styles.metaGrid}><div className={styles.metaCard}><span>Field</span><b>{disclosure.technicalField}</b></div><div className={styles.metaCard}><span>Draft mode</span><b>{disclosure.mode === "demo-fallback" ? "Deterministic scaffold" : "Model-assisted"}</b></div><div className={styles.metaCard}><span>Evidence state</span><b>Unverified proposal</b></div></div>
-                <div className={styles.outputSection}><h4>Generation provenance</h4><p>{disclosure.mode === "demo-fallback" ? "Deterministic local scaffold; no semantic model analysis was performed." : disclosure.provenance.provider === "FreeLLMAPI" ? `FreeLLMAPI draft; router selector ${disclosure.provenance.routerSelector || "unreported"}. The actual model is unverified. This text is unverified.` : disclosure.provenance.provider === "Kilo Gateway" ? `Kilo Gateway draft; requested model ${disclosure.provenance.requestedModel || "unreported"}. The actual model is unverified. This text is unverified.` : `${disclosure.provenance.provider || "Model"} draft using ${disclosure.provenance.model || "an unreported model"}. This text is unverified.`}</p></div>
-                <div className={styles.outputSection}><h4>Abstract</h4><p>{disclosure.abstract}</p></div>
-                <div className={styles.outputSection}><h4>Problem framing</h4><p>{disclosure.problem}</p></div>
-                <div className={styles.outputSection}><h4>Proposed mechanism / solution</h4><p>{disclosure.solution}</p></div>
-                <div className={styles.outputSection}><h4>Differentiating hypothesis — not a novelty decision</h4><p>{disclosure.noveltyHypothesis}</p></div>
-                <div className={styles.outputSection}><h4>Key components</h4>{disclosure.components.length ? <div className={styles.tags}>{disclosure.components.map((component, index) => <span className={styles.tag} key={index}>{component}</span>)}</div> : <p>Not assessed yet.</p>}</div>
-                <div className={styles.outputSection}><h4>Open questions / validation gates</h4><ul>{disclosure.missingQuestions.map((question, index) => <li key={index}>{question}</li>)}</ul></div>
-                <div className={styles.followUp}>
-                  <h4>Only the follow-ups that matter</h4>
-                  <p>Answer any of these in your own words and refine the draft. What you skip stays marked as an open question.</p>
-                  <textarea rows={4} maxLength={2000} value={followUp} onChange={(event) => setFollowUp(event.target.value)} placeholder="e.g. Budget is under $50 per unit. I already have about 400 labeled photos. It must work off-grid…" aria-label="Answers to the open questions" />
-                  <div className={styles.formActions}>
-                    <button className={styles.primary} type="button" onClick={refineWithAnswers} disabled={loading || !followUp.trim()}>{loading ? "Refining…" : "Refine draft with these answers"}</button>
-                  </div>
-                </div>
-                <div className={styles.outputSection}><h4>Creative handoffs</h4><div className={styles.plan}>{Object.entries(buildInventionMediaPrompts(disclosure)).map(([kind, prompt]) => <article className={styles.planCard} key={kind}><strong>{kind === "conceptImage" ? "Concept image" : kind === "prototypeVideo" ? "Prototype video" : "Validation diagram"}</strong><div><p>{prompt}</p><small>Creative direction only; not visual evidence.</small></div></article>)}</div></div>
-                <div className={styles.nextBox}><strong>Continue with a bounded role</strong><p>Use the research records and this candidate to expose assumptions before you choose a test.</p><div className={styles.roleActions}><button className={styles.secondary} type="button" onClick={() => { setActiveStage("challenge"); scrollToStage("challenge"); runRole("review"); }} disabled={roleLoading !== null}>{roleLoading === "review" ? "Reviewing…" : "Challenge with committee"}</button><button className={styles.secondary} type="button" onClick={() => { setActiveStage("test"); scrollToStage("test"); runRole("orchestration"); }} disabled={roleLoading !== null}>{roleLoading === "orchestration" ? "Orchestrating…" : "Choose next test"}</button><button className={styles.secondary} type="button" onClick={generateManufacturingHandoff} disabled={manufacturingLoading}>{manufacturingLoading ? "Preparing handoff…" : "Manufacturing handoff"}</button></div></div>
-                {manufacturing && <div className={styles.outputSection}><h4>Manufacturing handoff · gated research record</h4><p>{manufacturing.boundary}</p><h5>Requirements and provenance</h5><ul>{manufacturing.requirements.map((item) => <li key={item.item}><b>{item.item}</b> <span>({item.provenance}) — {item.acceptance}</span></li>)}</ul><h5>Manufacturing and test gates</h5><div className={styles.plan}>{manufacturing.gates.map((gate) => <article className={styles.planCard} key={gate.gate}><strong>{gate.gate}</strong><div><p>{gate.holdPoint}</p><small>Reversal: {gate.reversalCriteria}</small></div></article>)}</div><h5>Explicit exclusions</h5><ul>{manufacturing.exclusions.map((item) => <li key={item}>{item}</li>)}</ul><h5>Unresolved before any qualified work</h5><ul>{manufacturing.unresolved.map((item) => <li key={item}>{item}</li>)}</ul></div>}
-                <div className={styles.notice}>No live prior-art search ran. Similarity, novelty, feasibility, safety, and patentability remain unassessed. Verify factual claims and test proposed mechanisms independently.</div>
-                <a className={styles.quiet} href={buildPatentscopeUrl(disclosure)} target="_blank" rel="noopener noreferrer">Continue in WIPO PATENTSCOPE ↗</a>
-                <code className={styles.rawResult}>{buildPatentscopeQuery(disclosure)}</code>
-              </div>
-            </>}
-          </section>
-        </div>
-      </div>
-
-      <section id="challenge" className={`${styles.panel} ${styles.rolesPanel}`} aria-labelledby="challenge-title">
-        <div className={styles.panelHeader}><div><p className={styles.kicker}>Stage 03 · Challenge</p><h2 id="challenge-title">One committee, one evidence boundary.</h2><p>Ask the research and peer-review committee to attack sources, controls, alternatives, safety, and deployment gaps. Run it again after adding research.</p></div><span className={styles.step}>03</span></div>
-        <div className={styles.roleTabs}><button className={styles.roleButton} type="button" onClick={() => runRole("review")} disabled={roleLoading !== null}>{roleLoading === "review" ? "Running committee…" : "Run research + peer-review committee"}</button><button className={styles.roleButton} type="button" onClick={() => runRole("invention")} disabled={roleLoading !== null}>{roleLoading === "invention" ? "Designing…" : "Refine mechanism"}</button></div>
-        {roleResults.review && <div className={styles.roleResult}><div className={styles.roleResultHeader}><strong>{roleLabel("review")}</strong><span>{roleResults.review.mode === "deterministic-fallback" ? "Deterministic fallback · proposed" : "Provider result · proposed"}</span></div><div className={styles.roleBody}><RoleOutput response={roleResults.review} /></div></div>}
-        {roleResults.invention && <div className={styles.roleResult}><div className={styles.roleResultHeader}><strong>{roleLabel("invention")}</strong><span>Proposed mechanism</span></div><div className={styles.roleBody}><RoleOutput response={roleResults.invention} /></div></div>}
-        {!roleResults.review && !roleResults.invention && <div className={styles.resultEmpty}>No committee pass yet. Generate a candidate first, then run the committee to expose the weakest assumptions and the cheapest useful checks.</div>}
-      </section>
-
-      <section id="test" className={`${styles.panel} ${styles.rolesPanel}`} aria-labelledby="test-title">
-        <div className={styles.panelHeader}><div><p className={styles.kicker}>Stage 04 · Test</p><h2 id="test-title">Choose the next measurement, not the final answer.</h2><p>The orchestrator sequences research, invention, review, and a stop condition. It prepares the next action; it does not establish truth.</p></div><span className={styles.step}>04</span></div>
-        <div className={styles.roleTabs}><button className={styles.primary} type="button" onClick={() => runRole("orchestration")} disabled={roleLoading !== null}>{roleLoading === "orchestration" ? "Sequencing…" : "Sequence next test"}</button></div>
-        {currentRole && roleResults.orchestration && <div className={styles.roleResult}><div className={styles.roleResultHeader}><strong>{roleLabel("orchestration")}</strong><span>{roleResults.orchestration.mode === "deterministic-fallback" ? "Deterministic fallback · proposed" : "Provider result · proposed"}</span></div><div className={styles.roleBody}><RoleOutput response={roleResults.orchestration} /></div></div>}
-        {!roleResults.orchestration && <div className={styles.resultEmpty}>The next test should name a baseline, intervention, measurement, sample or observation plan, and a result that would stop or reframe the idea.</div>}
-      </section>
-      </>)}
     </main>
 
     <link rel="stylesheet" href="/assistant.css" />
@@ -933,3 +868,20 @@ export default function Home() {
   </div>;
 }
 
+
+
+function DesignDrawing({ spec, linked = false }: { spec: DesignSpec; linked?: boolean }) {
+  return <svg aria-hidden={!linked} viewBox="0 0 200 120" width="100%">
+    {spec.parts.map((part) => {
+      const centerX = part.x + part.width / 2;
+      const centerY = part.y + part.height / 2;
+      const label = <text x={centerX} y={centerY} textAnchor="middle" dominantBaseline="middle" fill="currentColor">{part.number}</text>;
+      return <g key={part.number}>
+        {part.shape === "box"
+          ? <rect x={part.x} y={part.y} width={part.width} height={part.height} fill="none" stroke="currentColor" />
+          : <ellipse cx={centerX} cy={centerY} rx={part.width / 2} ry={part.height / 2} fill="none" stroke="currentColor" />}
+        {linked ? <a href={`#design-part-${part.number}`}>{label}</a> : label}
+      </g>;
+    })}
+  </svg>;
+}

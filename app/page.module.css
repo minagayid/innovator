@@ -522,3 +522,17 @@
   .composerBox { min-width: 0; }
   .composerInput { min-width: 0; }
 }
+
+.bottomComposer {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding-block: 12px;
+  background: var(--paper, #101827);
+  z-index: 2;
+}
+
+.designGallery, .designDetails { display: grid; gap: 16px; }
+.designGallery { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
+.designDetails { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+.designDetails svg a { cursor: pointer; text-decoration: underline; }

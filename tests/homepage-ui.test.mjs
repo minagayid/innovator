@@ -36,7 +36,7 @@ test("homepage is a ChatGPT-style shell: sidebar, one text bar, one language dro
   assert.match(page, /t\.greeting/);
   assert.doesNotMatch(page, /frontDoorTitle/);
   // The big hero line survives only inside the studio (hidden on first load).
-  assert.equal((page.match(/Turn a hard problem into a/g) || []).length, 1);
+  assert.match(page, /frontDoorResults[\s\S]*bottomComposer/);
 
   // Text bar hero: placeholder + mic inside it, voice dictation kept.
   assert.match(page, /front-door-input/);
@@ -55,8 +55,8 @@ test("homepage is a ChatGPT-style shell: sidebar, one text bar, one language dro
   assert.match(favicon, /data:image\/png;base64/);
 
   // Studio stays intact behind the sidebar link (existing contracts).
-  assert.match(page, /Stage 01 · Frame/);
-  assert.match(page, /Stage 04 · Test/);
+  assert.match(page, /designGallery/);
+  assert.doesNotMatch(page, /aria-label="Invention workflow stages"/);
 
   // CSS: sidebar layout, collapsible on mobile, scrollable language menu.
   assert.match(css, /\.sidebar/);

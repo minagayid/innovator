@@ -32,9 +32,9 @@ test("Docker excludes old invention samples and reusable skills from deployment"
 
 test("active page is specification-driven while original demo records are preserved", async () => {
   const page = await readFile(resolve(root, "app/page.tsx"), "utf8");
-  assert.match(page, /Your idea, concept, data, and context/);
-  assert.match(page, /Who will use it/);
-  assert.match(page, /Constraints and exclusions/);
+  assert.match(page, /front-door-input/);
+  assert.match(page, /designGallery/);
+  assert.match(page, /validDesign/);
   assert.doesNotMatch(page, /Modular Prosthetic Hand|Solar Crop Dryer|AURORA Thermal Containment Rig|TIDEGILL Carbon Cell Module/);
   const archivedSeed = await readFile(resolve(root, "archive/seed-data.ts"), "utf8");
   assert.match(archivedSeed, /Modular Prosthetic Hand/);

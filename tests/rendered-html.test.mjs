@@ -14,18 +14,15 @@ test("build contains the staged research studio and private-workspace contracts"
     readFile(new URL("../drizzle/0000_cloudy_johnny_blaze.sql", import.meta.url), "utf8"),
     readFile(new URL("../.openai/hosting.json", import.meta.url), "utf8"),
   ]);
-  assert.match(page, /Your idea, concept, data, and context/);
-  assert.match(page, /Say it the way you&rsquo;d explain it/);
-  assert.match(page, /Only the follow-ups that matter/);
-  assert.match(page, /Constraints and exclusions/);
-  assert.match(page, /Generate invention candidate/);
-  assert.match(page, /Stage 01 · Frame/);
-  assert.match(page, /Stage 02 · Bridge/);
-  assert.match(page, /Stage 03 · Challenge/);
-  assert.match(page, /Stage 04 · Test/);
-  assert.match(page, /Run research \+ peer-review committee/);
-  assert.match(page, /Sequence next test/);
-  assert.match(page, /Manufacturing handoff/);
+  assert.match(page, /frontDoorResults[\s\S]*bottomComposer/);
+  assert.match(page, /role="tabpanel"/);
+  assert.match(page, /sourceCheckbox\(item\)/);
+  assert.match(page, /designGallery/);
+  assert.match(page, /DesignDrawing/);
+  assert.match(page, /renderInvention\(openDesign, (?:true|false)\)/);
+  assert.match(page, /onSubmit=\{applyDesignEdit\}/);
+  assert.match(page, /onClick=\{exportDesign\}/);
+  assert.doesNotMatch(page, /aria-label="Invention workflow stages"/);
   assert.doesNotMatch(page, /Modular Prosthetic Hand|Solar Crop Dryer|AURORA Thermal Containment Rig|TIDEGILL Carbon Cell Module/);
   assert.match(projectsRoute, /createProject/);
   assert.match(projectsRoute, /chatGPTSignInPath/);

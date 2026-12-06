@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
 
   const [{ papers, statuses: paperStatuses }, { patents, statuses: patentStatuses }] = await Promise.all([
     searchPapers(parsed.query),
-    searchPatents(parsed.query),
+    request.nextUrl.searchParams.get("scope") === "papers" ? Promise.resolve({ patents: [], statuses: [] }) : searchPatents(parsed.query),
   ]);
   const sourceStatus = [...paperStatuses, ...patentStatuses];
   const liveSources = sourceStatus.filter((entry) => entry.ok);
