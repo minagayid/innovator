@@ -200,7 +200,8 @@ export default function Home() {
         const seed: unknown = JSON.parse(seedRaw);
         if (isRecord(seed) && typeof seed.title === "string") {
           const verifiedReferences = parseScholarReferences(seed.references);
-          if (verifiedReferences.length) setStudioSources(verifiedReferences);
+          setStudioSources(verifiedReferences);
+          setShowStudio(true);
           const venue = typeof seed.venue === "string" && seed.venue ? ` (${seed.venue}${typeof seed.year === "number" ? `, ${seed.year}` : ""})` : "";
           const sourceLines = [
             `Seed paper: ${seed.title}${venue}`,

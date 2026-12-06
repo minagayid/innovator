@@ -64,9 +64,10 @@ export default function ResearchLab() {
         similar: related.map((item) => `${item.title}${item.year ? ` (${item.year})` : ""}`),
       }));
       setSeeded(true);
-      window.setTimeout(() => window.location.assign("/"), 650);
-    } catch {
       window.location.assign("/");
+    } catch {
+      setSeeded(false);
+      setError("Could not carry the sources into Studio. Allow session storage, or open the paper directly.");
     }
   }
 

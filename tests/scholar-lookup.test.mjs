@@ -39,3 +39,12 @@ test('retains provenance and DOI across the paper-to-studio handoff',()=>{
  const item={...paper,doi,source:'Crossref',id:'doi:'+doi,title:'Deep learning',url:paper.URL};
  assert.deepEqual(parseScholarReferences([item,item]).map(x=>[x.source,x.id,x.title,x.doi,x.url]),[['Crossref','doi:'+doi,'Deep learning',doi,paper.URL]]);
 });
+
+
+test("a stored paper seed opens the Studio that contains the linked sources", async () => {
+  const {readFile} = await import("node:fs/promises");
+  const studio = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const lab = await readFile(new URL("../app/research/page.tsx", import.meta.url), "utf8");
+  assert.match(studio, /parseScholarReferences\(seed\.references\);\s*setStudioSources\(verifiedReferences\);\s*setShowStudio\(true\);/);
+  assert.match(lab, /Could not carry the sources into Studio/);
+});
