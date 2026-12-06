@@ -544,8 +544,13 @@ async function googlePatents(query: string): Promise<{ items: PatentItem[]; stat
   if (cached && cached.items.length > items.length) {
     return { items: cached.items, status: { source: "Google Patents", ok: true, status: lastStatus, count: cached.items.length, error: "served from cache — latest fetch was partial, showing last good results" } };
   }
-  patentsCache.set(key, { at: Date.now(), items });
-  if (patentsCache.size > 50) patentsCache.delete(patentsCache.keys().next().value as string);
+  // Never cache an empty result: a filter miss or an upstream hiccup that
+  // yields zero patents must not poison the cache for an hour — the next
+  // request retries live instead.
+  if (items.length > 0) {
+    patentsCache.set(key, { at: Date.now(), items });
+    if (patentsCache.size > 50) patentsCache.delete(patentsCache.keys().next().value as string);
+  }
   return { items, status: { source: "Google Patents", ok: true, status: lastStatus, count: items.length } };
 }
 
@@ -585,21 +590,31 @@ export function rankTopicRecords<T extends { title: string; abstract: string; ur
   if (!/^[a-z ]+$/i.test(query)) return records;
   const terms = [...topicWords(query)].filter((word) => !["a", "an", "the", "in", "of", "for", "and", "on"].includes(word));
   if (terms.length < 2 || terms.length > 3) return records;
-  return records.map((record) => {
+  // Strict first: every term must appear in the title or abstract. That
+  // keeps off-topic records out when the vocabulary lines up ("solar
+  // panels"). But it misfires when a topic's vocabulary varies: live
+  // 2026-12-06 it returned ZERO patents for "rainwater harvesting" because
+  // real patents say "rainwater collection" and never mention "harvesting".
+  // When strict would drop most of the set, fall back to any-term so the
+  // search still shows real on-topic records. Records matching no term at
+  // all (an off-topic grain lifter in a rainwater search) are dropped
+  // either way; the rest sort by term evidence (title 3, abstract 1).
+  const scored = records.map((record) => {
     const title = topicWords(record.title);
     const summary = topicWords(record.abstract);
     let score = 0;
+    let matched = 0;
     for (const term of terms) {
-      if (title.has(term)) score += 3;
-      else if (summary.has(term)) score += 1;
-      else return { record, score: 0 };
+      if (title.has(term)) { score += 3; matched++; }
+      else if (summary.has(term)) { score += 1; matched++; }
     }
-    // Patent snippets can mention many incidental applications.
-    if (record.type === "patent" && !terms.some((term) => title.has(term))) score = 0;
-    return { record, score };
-  }).filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score || a.record.url.localeCompare(b.record.url))
-    .map(({ record }) => record);
+    return { record, score, matched };
+  });
+  const byEvidence = (items: Array<{ record: T; score: number }>) =>
+    items.sort((a, b) => b.score - a.score || a.record.url.localeCompare(b.record.url)).map(({ record }) => record);
+  const strict = scored.filter((item) => item.matched === terms.length);
+  if (strict.length >= records.length / 2) return byEvidence(strict);
+  return byEvidence(scored.filter((item) => item.score > 0));
 }
 
 export function dedupePapers(items: PaperItem[]): PaperItem[] {

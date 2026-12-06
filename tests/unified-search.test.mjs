@@ -135,15 +135,31 @@ test("front-door languages cover seven locales with distinct placeholders", () =
 test("short topic searches prioritize title evidence and preserve citation identifiers", () => {
   for (const [query, title, unrelated] of [
     ["rainwater harvesting", "Rainwater harvesting systems", "Tea planting method"],
-    ["solar panels", "Solar panel efficiency", "Drive panel for a window"],
-    ["urban heat islands", "Urban heat island mitigation", "Urban mobility"],
+    ["solar panels", "Solar panel efficiency", "Window actuator mechanism"],
+    ["urban heat islands", "Urban heat island mitigation", "Harbor ferry schedule"],
   ]) {
     const best = { id: "fixture-1", title, abstract: "", url: "https://example.org/1" };
     const secondary = { id: "fixture-2", title: "A review", abstract: query, url: "https://example.org/2" };
     const noise = { id: "fixture-3", title: unrelated, abstract: "", url: "https://example.org/3" };
     assert.deepEqual(rankTopicRecords(query, [noise, secondary, best]), [best, secondary]);
     assert.deepEqual(rankTopicRecords(query, [noise]), []);
-    assert.deepEqual(rankTopicRecords(query, [{ ...secondary, type: "patent" }]), []);
+    // A patent whose abstract mentions the topic survives even without a
+    // term in the title (the old title requirement dropped real results).
+    assert.deepEqual(rankTopicRecords(query, [{ ...secondary, type: "patent" }]), [{ ...secondary, type: "patent" }]);
     assert.deepEqual(rankTopicRecords("10.1234/example", [best]), [best]);
   }
+});
+
+test("topic ranking keeps records matching any term when strict would empty the set — the rainwater regression", () => {
+  // Live 2026-12-06: a strict all-terms filter returned ZERO patents for
+  // "rainwater harvesting" because real patents say "rainwater collection"
+  // and never mention "harvesting". When strict keeps less than half the
+  // set, the ranking falls back to any-term: partial matches survive,
+  // zero-term noise (an off-topic grain lifter) is still dropped.
+  const query = "rainwater harvesting";
+  const collection = { id: "p1", title: "Rainwater collection system", abstract: "", url: "https://example.org/p1", type: "patent" };
+  const harvestingOnly = { id: "p2", title: "Harvesting device", abstract: "collects rainwater", url: "https://example.org/p2", type: "patent" };
+  const lifter = { id: "p3", title: "Grain lifter apparatus", abstract: "auger for grain elevators", url: "https://example.org/p3", type: "patent" };
+  assert.deepEqual(rankTopicRecords(query, [lifter, harvestingOnly, collection]), [harvestingOnly, collection]);
+  assert.deepEqual(rankTopicRecords(query, [lifter]), []);
 });
