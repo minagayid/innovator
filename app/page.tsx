@@ -8,6 +8,7 @@ import { Logo } from "./components/Logo";
 import { parseStructuredDisclosure, type StructuredDisclosure } from "./api/disclosure/input";
 import { buildInventionMediaPrompts } from "./media-prompts";
 import { buildPatentscopeQuery, buildPatentscopeUrl } from "./patentscope";
+import { parseScholarReferences } from "./lib/scholar-handoff";
 import type { RoleName } from "./ai/roles";
 import styles from "./page.module.css";
 
@@ -20,7 +21,6 @@ type PlanItem = { stage: string; action: string; output: string };
 type ManufacturingHandoff = { mode: string; boundary: string; requirements: Array<{ item: string; provenance: string; acceptance: string }>; componentRecords: Array<{ component: string; provenance: string; supplier: string; incomingInspection: string }>; gates: Array<{ gate: string; holdPoint: string; reversalCriteria: string }>; exclusions: string[]; unresolved: string[] };
 type RoleResponse = { role?: RoleName; mode?: string; provenance?: { provider?: string | null; model?: string | null; evidence?: string }; candidate?: RoleCandidate; committee?: CommitteeItem[]; plan?: PlanItem[]; result?: unknown };
 type StageId = "frame" | "bridge" | "challenge" | "test";
-import { parseScholarReferences } from "./lib/scholar-handoff";
 
 type FrontDoorPaper = { id: string; title: string; authors: string[]; year: number | null; venue: string; url: string; source: string; doi?: string | null; abstract?: string };
 type FrontDoorPatent = { id: string; publication_number: string; title: string; abstract: string; inventors: string[]; assignee: string | null; url: string; linkouts: { googlePatents: string; patentscope: string; espacenet: string }; source: string };
@@ -47,6 +47,24 @@ const STAGES: Array<{ id: StageId; number: string; title: string; hint: string }
 const EMPTY_DRAFT: Draft = { problem: "", targetUsers: "", existingApproaches: "", constraints: "", successCriteria: "", category: "Climate and energy", disclosure: null };
 const CLOUDFLARE_GATEWAY_URL = "https://project-ai-gateway.minagayid.workers.dev/v1/chat/completions";
 const MAX_FREE_AI_INPUT = 1200;
+
+// Explicit AI opt-in, remembered for this browser session only. The first
+// call still shows the destination + exact payload categories; a refusal is
+// never stored, so the next call asks again. sessionStorage clears when the
+// tab closes, and a non-consenting session makes zero external AI calls.
+const AI_CONSENT_KEY = "innovator-ai-consent-v1";
+function hasStoredAiConsent(): boolean {
+  try { return sessionStorage.getItem(AI_CONSENT_KEY) === "granted"; } catch { return false; }
+}
+function storeAiConsent(): void {
+  try { sessionStorage.setItem(AI_CONSENT_KEY, "granted"); } catch { /* storage is optional; the dialog shows again */ }
+}
+function confirmAiSend(message: string): boolean {
+  if (hasStoredAiConsent()) return true;
+  const consent = window.confirm(message);
+  if (consent) storeAiConsent();
+  return consent;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -213,7 +231,9 @@ export default function Home() {
             problem: current.problem.trim() || `Build on findings from: ${seed.title}${typeof seed.abstract === "string" && seed.abstract ? `\n\nPaper context: ${seed.abstract.slice(0, 700)}` : ""}`,
             existingApproaches: current.existingApproaches.trim() ? `${current.existingApproaches}\n\n${sourceLines}` : sourceLines,
           }));
-          setMessage(`Studio seeded from "${seed.title.slice(0, 80)}". Research records are attached to your brief; claims still need verification.`);
+          setMessage(verifiedReferences.length > 0
+            ? `Studio seeded from "${seed.title.slice(0, 80)}". Research records are attached to your brief; claims still need verification.`
+            : `Studio seeded from "${seed.title.slice(0, 80)}". No verifiable references could be attached from the source record — the brief text was still added.`);
         }
       }
     } catch {
@@ -318,7 +338,7 @@ export default function Home() {
       setError("Your full specification is too long. Shorten it and try again.");
       return;
     }
-    const consent = window.confirm("Send your category, problem, follow-up answers, target users, existing approaches, constraints and success criteria to Cloudflare Workers AI through project-ai-gateway.minagayid.workers.dev for this draft?");
+    const consent = confirmAiSend("Send your category, problem, follow-up answers, target users, existing approaches, constraints and success criteria to Cloudflare Workers AI through project-ai-gateway.minagayid.workers.dev for this draft?");
     if (!consent) {
       setMessage("Generation canceled. Your brief is still here.");
       return;
@@ -472,7 +492,7 @@ export default function Home() {
   async function translateQueryForSearch(text: string): Promise<{ query: string; translated: boolean }> {
     const detected = detectQueryLanguage(text);
     if (detected === "other" || detected === "en") return { query: text, translated: false };
-    const consent = window.confirm("Send the first 500 characters of your search query to Cloudflare Workers AI through project-ai-gateway.minagayid.workers.dev for translation? Cancel to search the public indexes in the original language.");
+    const consent = confirmAiSend("Send the first 500 characters of your search query to Cloudflare Workers AI through project-ai-gateway.minagayid.workers.dev for translation? Cancel to search the public indexes in the original language.");
     if (!consent) return { query: text, translated: false };
     try {
       const response = await fetch(CLOUDFLARE_GATEWAY_URL, {

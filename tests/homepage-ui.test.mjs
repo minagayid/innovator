@@ -146,3 +146,35 @@ test("mobile layout: sidebar closed by default, content full width, no squeeze",
   // No horizontal overflow anywhere on mobile.
   assert.match(globals, /overflow-x: clip;/);
 });
+
+test("AI consent is explicit, shown before any external call, and remembered only for the session", async () => {
+  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+
+  // The gateway is never called with consent hardcoded in code: both call
+  // sites send the boolean that came back from the confirm dialog.
+  assert.doesNotMatch(page, /consent: true/);
+  assert.match(page, /body: JSON\.stringify\(\{ project: "innovator", consent, input \}\)/);
+
+  // Both dialogs name the destination and the exact payload categories.
+  assert.match(page, /Send your category, problem, follow-up answers, target users, existing approaches, constraints and success criteria to Cloudflare Workers AI through project-ai-gateway\.minagayid\.workers\.dev/);
+  assert.match(page, /Send the first 500 characters of your search query to Cloudflare Workers AI through project-ai-gateway\.minagayid\.workers\.dev for translation\? Cancel to search the public indexes in the original language\./);
+
+  // A refusal cancels without any fetch: generation returns before
+  // setLoading/fetch, translation returns the original query untranslated.
+  assert.match(page, /if \(!consent\) \{\s*setMessage\("Generation canceled\. Your brief is still here\."\);/);
+  assert.match(page, /if \(!consent\) return \{ query: text, translated: false \};/);
+
+  // The opt-in is remembered for this browser session only (sessionStorage,
+  // never localStorage), so a demo does not re-prompt on every call — and a
+  // refusal is never stored.
+  assert.match(page, /innovator-ai-consent-v1/);
+  assert.match(page, /sessionStorage\.getItem\(AI_CONSENT_KEY\) === "granted"/);
+  assert.match(page, /sessionStorage\.setItem\(AI_CONSENT_KEY, "granted"\)/);
+  assert.doesNotMatch(page, /localStorage\.(get|set)Item\(AI_CONSENT_KEY\)/);
+  assert.match(page, /confirmAiSend\(/);
+});
+
+test("Studio seed says so when no verifiable references could be attached", async () => {
+  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /No verifiable references could be attached from the source record/);
+});

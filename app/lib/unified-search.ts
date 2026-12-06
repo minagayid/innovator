@@ -529,9 +529,21 @@ async function googlePatents(query: string): Promise<{ items: PatentItem[]; stat
   if (collected.length === 0) {
     const failure = firstFailure ?? { ok: false, error: "Google Patents request failed", text: "" };
     console.log("unified-search Google Patents failed", failure.status ?? "", failure.error ?? "");
+    // Stale-cache fallback: Google 503s this endpoint from Vercel's shared
+    // egress IPs intermittently, and a failed fetch must not blank the
+    // patent tab when a previous good answer exists. Serve the last good
+    // results and say so — the data is real, just older than the TTL.
+    if (cached && cached.items.length > 0) {
+      return { items: cached.items, status: { source: "Google Patents", ok: true, status: failure.status, count: cached.items.length, error: "served from cache — Google Patents is temporarily unavailable, showing last good results" } };
+    }
     return { items: [], status: { source: "Google Patents", ok: false, status: failure.status, error: failure.error ?? "Google Patents request failed", count: 0 } };
   }
   const items = dedupePatents(rankTopicRecords(query, collected)).slice(0, PATENT_TOTAL_LIMIT);
+  // Do not let a partial fetch downgrade a fuller cached answer: if pages
+  // 1–2 fail, the fresh 10 must not overwrite a cached 20.
+  if (cached && cached.items.length > items.length) {
+    return { items: cached.items, status: { source: "Google Patents", ok: true, status: lastStatus, count: cached.items.length, error: "served from cache — latest fetch was partial, showing last good results" } };
+  }
   patentsCache.set(key, { at: Date.now(), items });
   if (patentsCache.size > 50) patentsCache.delete(patentsCache.keys().next().value as string);
   return { items, status: { source: "Google Patents", ok: true, status: lastStatus, count: items.length } };

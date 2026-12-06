@@ -123,7 +123,8 @@ export function researchPreview(): Plugin {
           const result = await handler(params);
           response.statusCode = result.status;
           response.end(await result.text());
-        } catch {
+        } catch (error) {
+          console.log("research ingress handler failed", error instanceof Error ? error.message : String(error));
           response.statusCode = 503;
           response.end(JSON.stringify({ error: "The research indexes are temporarily unavailable. Try again shortly." }));
         } finally {
