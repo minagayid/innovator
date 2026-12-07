@@ -15,10 +15,12 @@ const EVIDENCE_BOUNDARY =
  * never a silent 200 with empty results.
  *
  * Free sources only: Google Patents XHR (cached, best-effort — never the
- * sole dependency) with PATENTSCOPE / Espacenet / Google Patents detail
- * link-outs per result. EPO OPS and USPTO PatentSearch are env-var-gated
- * stubs until their free keys are registered (see unified-search.ts).
- * Never scraped: Google Scholar, PATENTSCOPE search, Espacenet, Lens.
+ * sole dependency) and EPO OPS (live when its free key is registered;
+ * degrades to not_configured without it) with PATENTSCOPE / Espacenet /
+ * Google Patents link-outs per result. USPTO PatentSearch is still an
+ * env-var-gated stub until its free key is registered (see
+ * unified-search.ts). Never scraped: Google Scholar, PATENTSCOPE search,
+ * Espacenet, Lens.
  */
 export async function GET(request: NextRequest) {
   const parsed = parseResearchQuery(request.nextUrl.searchParams.get("q"));

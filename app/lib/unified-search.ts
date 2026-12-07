@@ -7,8 +7,10 @@
  * records; the combined deduped total is capped at PAPER_TOTAL_LIMIT (40).
  *
  * Patents: Google Patents XHR (undocumented public endpoint — cached,
- * best-effort, NEVER the sole patent dependency) with PATENTSCOPE /
- * Espacenet / Google Patents detail link-outs. The XHR endpoint returns
+ * best-effort, NEVER the sole patent dependency) and EPO OPS (free-key
+ * gated; live when EPO_OPS_CONSUMER_KEY / EPO_OPS_CONSUMER_SECRET are
+ * set — see app/lib/epo-ops.ts), with PATENTSCOPE / Espacenet /
+ * Google Patents detail link-outs. The XHR endpoint returns
  * 10 rows per page, so pages 0-2 are fetched and deduped, capped at
  * PATENT_TOTAL_LIMIT (20). PatentsView is NOT a source: its API was
  * retired 2025-05-01 (api.patentsview.org now 301s to the USPTO Open Data
@@ -22,10 +24,13 @@
  * search, Espacenet, or Lens. Never invent citations — every record comes
  * from a live upstream response and carries its source URL.
  *
- * No source here needs a paid key. EPO OPS and USPTO PatentSearch are
- * free-key gated and are left as clean, env-var-gated stubs below until
- * Mina registers the free keys (see epoOpsStatus / usptoStatus).
+ * No source here needs a paid key. EPO OPS is free-key gated and live
+ * when its env vars are set (app/lib/epo-ops.ts); USPTO PatentSearch is
+ * still a clean, env-var-gated stub below until Mina registers the free
+ * key (see usptoStatus).
  */
+
+import { searchEpoOps } from "./epo-ops.ts";
 
 export type SourceStatus = {
   source: string;
@@ -61,7 +66,7 @@ export type PatentLinkouts = {
 export type PatentItem = {
   id: string;
   type: "patent";
-  source: "Google Patents";
+  source: "Google Patents" | "EPO OPS";
   publication_number: string;
   title: string;
   abstract: string;
@@ -557,14 +562,16 @@ async function googlePatents(query: string): Promise<{ items: PatentItem[]; stat
 /* ---- free-key gated patent stubs (NOT called until keys exist) ---- */
 
 export function epoOpsStatus(): SourceStatus {
-  // TODO (Mina — free registration, no payment): register at
-  // https://developers.epo.org/home-page → define an app → consumer key +
-  // secret → set EPO_OPS_CONSUMER_KEY / EPO_OPS_CONSUMER_SECRET.
-  // Free as a non-paying user up to 4 GB/week; above that €2,800/year.
+  // Config probe only — the live status comes from the search result in
+  // searchPatents(). TODO (Mina — free registration, no payment):
+  // register at https://developers.epo.org/home-page → define an app →
+  // consumer key + secret → set EPO_OPS_CONSUMER_KEY /
+  // EPO_OPS_CONSUMER_SECRET. Free as a non-paying user up to 4 GB/week;
+  // above that €2,800/year.
   if (!process.env.EPO_OPS_CONSUMER_KEY || !process.env.EPO_OPS_CONSUMER_SECRET) {
     return { source: "EPO OPS", ok: false, error: "not_configured: free key not registered yet — https://developers.epo.org/home-page", count: 0 };
   }
-  return { source: "EPO OPS", ok: false, error: "not_implemented: credentials present but the OPS client is not built yet (Piece 1 stub)", count: 0 };
+  return { source: "EPO OPS", ok: false, error: "configured: credentials present — live status is reported by the patent search (app/lib/epo-ops.ts)", count: 0 };
 }
 
 export function usptoStatus(): SourceStatus {
@@ -660,16 +667,20 @@ export async function searchPapers(query: string): Promise<{ papers: PaperItem[]
 
 export async function searchPatents(query: string): Promise<{ patents: PatentItem[]; statuses: SourceStatus[] }> {
   const patents: PatentItem[] = [];
-  const statuses: SourceStatus[] = [epoOpsStatus(), usptoStatus()];
-  const jobs = [googlePatents(query)].map(async (job) => {
+  const statuses: SourceStatus[] = [usptoStatus()];
+  // Google Patents and EPO OPS run in parallel; either may fail without
+  // taking the other (or the papers) down. EPO OPS degrades to
+  // not_configured when its env vars are absent, so the stub status it
+  // used to contribute is now the live client's own status.
+  const jobs = [googlePatents(query), searchEpoOps(query)].map(async (job, index) => {
     try {
       const result = await job;
       patents.push(...result.items);
       statuses.unshift(result.status);
     } catch (cause) {
-      statuses.unshift({ source: "Google Patents", ok: false, error: cause instanceof Error ? cause.message : String(cause), count: 0 });
+      statuses.unshift({ source: index === 0 ? "Google Patents" : "EPO OPS", ok: false, error: cause instanceof Error ? cause.message : String(cause), count: 0 });
     }
   });
   await Promise.race([Promise.allSettled(jobs), new Promise((resolve) => setTimeout(resolve, 15000))]);
-  return { patents: dedupePatents(patents).slice(0, PATENT_TOTAL_LIMIT), statuses };
+  return { patents: dedupePatents(rankTopicRecords(query, patents)).slice(0, PATENT_TOTAL_LIMIT), statuses };
 }
