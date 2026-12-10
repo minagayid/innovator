@@ -18,5 +18,17 @@ const fixtures = [
  ["no batteries and no electricity", "No batteries and no electricity.", "A battery turns the motor.", ["no_electricity","no_battery"]],
  ["no false substring matches", "No electronics", "Use an LEDge on the bracket.", []],
  ["mains-powered rejected", "Make it without electrical power.", "Plug the machine into a wall outlet.", ["no_electricity"]],
+ ["electricity-free phrasing", "Design an electricity-free reminder", "A solar panel charges a battery.", ["no_electricity"]],
+ ["battery synonym", "Without electricity", "A 9-volt cell energizes the buzzer.", ["no_electricity"]],
+ ["grid-only allows battery", "Works without electricity from the grid", "A solar panel charges a battery.", []],
+ ["grid-only rejects wall connection", "Works without electricity from the grid", "Connect it to a wall outlet.", ["no_grid_power"]],
+ ["off-grid technical phrasing", "Build an off-grid reminder", "A battery powers the buzzer.", []],
+ ["grid and universal bans may coexist", "Without electricity from the grid, and no electrical power at all", "A rechargeable cell powers the buzzer.", ["no_electricity"]],
+ ["battery restriction catches cell chemistry", "Build a battery-free reminder", "A lithium-ion cell powers an alert.", ["no_battery"]],
+ ["not a mechanical cell", "Without electricity", "A sealed float cell lifts a flag under buoyancy.", []],
+ ["Arabic grid-only allows battery", "اعمل مؤشر بدون كهرباء من الشبكة", "لوح شمسي يشحن بطارية", []],
+ ["Arabic grid-only rejects mains", "اعمل مؤشر بدون كهرباء من الشبكة", "وصله بكهرباء الشبكة", ["no_grid_power"]],
+ ["grid exclusion in answer", "Work without grid power", "It works without grid power using a battery.", []],
+ ["explicit exclusion of cell", "No battery", "No 9 V cell is needed; use a gravity timer.", []],
 ];
 for(const [name,brief,output,expected] of fixtures) test(name,()=>assert.deepEqual(screen(brief,output),expected));

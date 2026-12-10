@@ -1,13 +1,17 @@
 /** A deliberately narrow brief-vs-candidate check. It is not a general validator. */
-export type PowerConstraint = "no_electricity" | "no_battery" | "no_electronics";
+export type PowerConstraint = "no_electricity" | "no_battery" | "no_electronics" | "no_grid_power";
 
-const BRIEF: Record<PowerConstraint, RegExp> = {
-  no_electricity: /\b(?:no|without|zero)\s+(?:any\s+)?(?:electricity|electrical power|electric power)\b|\b(?:no|without)\s+(?:a power source|any power source)\b|(?:من غير|بدون|بلا|مفيش)\s+(?:كهرباء|كهربا)/iu,
+// Strip just explicitly grid-scoped clauses before identifying absolute constraints.
+const GRID_BRIEF = /\b(?:no|without|zero)\s+(?:any\s+)?(?:grid[- ](?:electricity|power)|mains(?:[- ](?:electricity|power))?|(?:electricity|electrical power|electric power)\s+from\s+(?:the\s+)?(?:grid|mains))\b|\boff[- ]grid\b|(?:من غير|بدون|بلا|مفيش)\s+(?:كهرباء|كهربا)\s+(?:من\s+)?(?:الشبكه|شبكه الكهرباء)/giu;
+const GRID_OUTPUT = /\b(?:grid[- ](?:electricity|power)|(?:electricity|power)\s+from\s+(?:the\s+)?grid|mains(?:[- ](?:electricity|power|powered))?|wall outlets?|wall sockets?)\b|(?:كهرباء|كهربا)\s+(?:من\s+)?الشبكه/giu;
+
+const BRIEF: Record<Exclude<PowerConstraint, "no_grid_power">, RegExp> = {
+  no_electricity: /\belectricity[- ]free\b|\b(?:no|without|zero)\s+(?:any\s+)?(?:electricity|electrical power|electric power)\b|\b(?:no|without)\s+(?:a power source|any power source)\b|(?:من غير|بدون|بلا|مفيش)\s+(?:كهرباء|كهربا)/iu,
   no_battery: /\b(?:no|without)\s+(?:any\s+|a\s+)?batter(?:y|ies)\b|\bbattery[- ]free\b|(?:من غير|بدون|بلا|مفيش)\s+بطار(?:يه|يات)/iu,
   no_electronics: /\b(?:no|without|zero)\s+(?:any\s+)?(?:electronics|electronic components)\b|(?:من غير|بدون|بلا|مفيش)\s+الكترونيات/iu,
 };
 
-const BATTERY = /\bbatter(?:y|ies)\b|بطار(?:يه|يات)/giu;
+const BATTERY = /\b(?:batter(?:y|ies)|(?:\d+(?:\.\d+)?[\s-]*(?:volts?|v)|coin|button|dry|alkaline|lithium(?:[- ]ion)?|rechargeable)\s+cells?)\b|بطار(?:يه|يات)/giu;
 const ELECTRONICS = /\b(?:electronic(?:s)?|microcontrollers?|arduino|leds?|electronic sensors?|usb|piezoelectric|reed switches?)\b|الكتروني(?:ه|ات)?|ليد|اردوينو/giu;
 const POWER = /\b(?:electric(?:al)?\s+(?:motor|actuator|current|circuit|power)|electricity|electric(?:ally)?[- ]powered|servo(?:motor)?s?|solenoids?|solar[- ](?:powered|panels?|cells?)|photovoltaic(?:s)?|mains(?:[- ]powered)?|grid[- ]power|wall outlet|electric generators?)\b|(?:كهرباء|كهربا|كهربائي(?:ه)?|الواح شمسيه|لوح شمسي)/giu;
 
@@ -29,16 +33,21 @@ function positiveMention(s: string, pattern: RegExp) {
 
 export function unmetPowerConstraints(brief: string, candidate: string): PowerConstraint[] {
   const input = normalize(brief), output = normalize(candidate);
-  return (Object.keys(BRIEF) as PowerConstraint[]).filter(key => {
-    if (!BRIEF[key].test(input)) return false;
+  const gridScoped = [...input.matchAll(GRID_BRIEF)].length > 0;
+  const absoluteInput = input.replace(GRID_BRIEF, " ");
+  const unmet: PowerConstraint[] = (Object.keys(BRIEF) as (keyof typeof BRIEF)[]).filter(key => {
+    if (!BRIEF[key].test(absoluteInput)) return false;
     if (key === "no_battery") return positiveMention(output,BATTERY);
     if (key === "no_electronics") return positiveMention(output,ELECTRONICS) || positiveMention(output,BATTERY);
     return positiveMention(output,POWER) || positiveMention(output,BATTERY) || positiveMention(output,ELECTRONICS);
   });
+  if (gridScoped && positiveMention(output, GRID_OUTPUT)) unmet.push("no_grid_power");
+  return unmet;
 }
 
 export const POWER_CONSTRAINT_LABEL: Record<PowerConstraint,string> = {
   no_electricity: "no electricity",
   no_battery: "no battery",
   no_electronics: "no electronics",
+  no_grid_power: "no grid power",
 };
