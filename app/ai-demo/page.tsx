@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useState } from "react";
 import styles from "../page.module.css";
+import { POWER_CONSTRAINT_LABEL, unmetPowerConstraints } from "./power-constraints";
 
 const GATEWAY = "https://project-ai-gateway.minagayid.workers.dev/v1/chat/completions";
 
@@ -19,12 +20,13 @@ export default function InnovatorAiDemoPage() {
     setOutput("");
     if (!consent) { setError("Choose the consent box before sending the brief."); return; }
     if (!input.trim() || input.trim().length > 1200) { setError("Enter a problem between 1 and 1,200 characters."); return; }
+    const brief = input.trim();
     setLoading(true);
     try {
       const response = await fetch(GATEWAY, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project: "innovator", consent: true, input: input.trim() }),
+        body: JSON.stringify({ project: "innovator", consent: true, input: brief }),
       });
       const payload = await response.json() as {
         message?: string; error?: string; choices?: Array<{ message?: { content?: unknown } }>;
@@ -32,6 +34,11 @@ export default function InnovatorAiDemoPage() {
       if (!response.ok) throw new Error(payload.message || payload.error || "The AI request failed.");
       const text = payload.choices?.[0]?.message?.content;
       if (typeof text !== "string" || !text.trim()) throw new Error("The model returned an empty response.");
+      const violated = unmetPowerConstraints(brief, text);
+      if (violated.length) {
+        setError(`No candidate shown. The model response conflicts with a stated limit: ${violated.map((constraint) => POWER_CONSTRAINT_LABEL[constraint]).join(", ")}. You can clarify the brief and try again.`);
+        return;
+      }
       setOutput(text);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not reach the AI gateway.");
@@ -56,7 +63,7 @@ export default function InnovatorAiDemoPage() {
         <form className={styles.form} onSubmit={generate}>
           <div className={styles.field}>
             <label className={styles.fieldLabel} htmlFor="ai-problem">Problem to explore <span>{input.length}/1200</span></label>
-            <textarea id="ai-problem" value={input} onChange={(event) => setInput(event.target.value)} maxLength={1200} rows={6} />
+            <textarea id="ai-problem" value={input} onChange={(event) => { setInput(event.target.value); setOutput(""); setError(""); }} disabled={loading} maxLength={1200} rows={6} />
           </div>
           <label className={styles.consentRow}><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /> <span>I agree to send this text to Cloudflare Workers AI for this request. I will not include trade secrets, confidential invention details, or personal data.</span></label>
           <button className={styles.primary} type="submit" disabled={!consent || loading || !input.trim()}>{loading ? "Generating…" : "Generate a research candidate"}</button>
