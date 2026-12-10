@@ -66,3 +66,71 @@ test("invalid, missing-value and duplicate date parameters fail before provider 
     assert.equal((await search(new URLSearchParams("q=fixture&" + suffix))).status,400);
   }
 });
+
+test("Google valid empty response is not a failed patent search", async (t) => {
+  const { searchPatents } = await import("../app/lib/unified-search.ts");
+  t.mock.method(globalThis, "fetch", async input => new URL(input).hostname === "patents.google.com" ?
+    Response.json({results:{total_num_results:0}}) : new Response(null,{status:403}));
+  const result = await searchPatents("empty patent coverage fixture", "2024-04-20");
+  assert.deepEqual(result.patents, []);
+  const google = result.statuses.find(s => s.source === "Google Patents");
+  assert.equal(google.ok, true);
+  assert.equal(google.count, 0);
+  assert.equal(google.partial, undefined);
+});
+
+test("Google later-page failure preserves earlier records and discloses partial coverage", async (t) => {
+  const { searchPatents } = await import("../app/lib/unified-search.ts");
+  const { patentCoverage } = await import("../app/lib/patent-coverage.ts");
+  t.mock.method(globalThis, "fetch", async input => {
+    const url = new URL(input);
+    if (url.hostname !== "patents.google.com") return new Response(null,{status:403});
+    const params = new URLSearchParams(url.searchParams.get("url"));
+    return params.get("page") === "0" ? Response.json({results:{cluster:Array.from({length:10},(_,i)=>({
+      result:[{patent:{title:`Water reserve fixture ${i}`,publication_number:`USFIXTURE${i}A1`,publication_date:"2020-01-01"}}],
+    }))}}) : new Response(null,{status:500});
+  });
+  const r = await searchPatents("water reserve fixture", "2024-04-20");
+  const google = r.statuses.find(s => s.source === "Google Patents");
+  assert.equal(google.ok, true);
+  assert.equal(google.partial, true);
+  assert.equal(google.status, 500);
+  assert.equal(r.patents.length, 10);
+  assert.equal(patentCoverage(r.statuses), "partial");
+});
+
+test("patent coverage is unavailable when papers succeed and no patent index responds", async (t) => {
+  t.mock.method(globalThis,"fetch",async input => new URL(input).hostname === "api.crossref.org" ?
+    Response.json({message:{items:[{DOI:"10.0000/test",title:["Fictional paper example"],published:{"date-parts":[[2010]]}}]}}) :
+    new Response(null,{status:403}));
+  const result = await researchPreviewHandlers().get("/api/research")(new URLSearchParams({q:"fictional paper example",publishedThrough:"2024-01-01"}));
+  const data = await result.json();
+  assert.equal(result.status,200);
+  assert.equal(data.papers.length,1);
+  assert.equal(data.patentCoverage,"unavailable");
+});
+
+test("known publication metadata fixture: A1 is included only from its publication day, and B2 stays distinct", async (t) => {
+  const search = researchPreviewHandlers().get("/api/research");
+  t.mock.method(globalThis,"fetch",async input => {
+    if (new URL(input).hostname !== "patents.google.com") return new Response(null,{status:403});
+    const patent=(id,date)=>({result:[{patent:{title:"Rainwater harvesting system",publication_number:id,publication_date:date,filing_date:"2003-10-21"}}]});
+    return Response.json({results:{cluster:[patent("US20050082211A1","2005-04-21"),patent("US7048849B2","2006-05-23")]}});
+  });
+  const run=async date=>(await (await search(new URLSearchParams({q:"rainwater harvesting",publishedThrough:date}))).json()).patents;
+  assert.deepEqual(await run("2005-04-20"), []);
+  const same = await run("2005-04-21");
+  assert.deepEqual(same.map(p=>p.publication_number), ["US20050082211A1"]);
+  assert.match(same[0].url,/US20050082211A1/);
+  assert.deepEqual((await run("2006-05-23")).map(p=>p.publication_number),["US20050082211A1","US7048849B2"]);
+});
+
+test("Arabic topic does not silently query the EPO English field; invalid alternate rejected", async(t)=>{
+  t.mock.method(globalThis,"fetch",async input => new URL(input).hostname === "patents.google.com" ?
+    Response.json({results:{cluster:[]}}) : new Response(null,{status:403}));
+  const search=researchPreviewHandlers().get("/api/research");
+  const query={q:"حصاد مياه الأمطار",publishedThrough:"2020-01-01"};
+  const valid=await search(new URLSearchParams(query));
+  assert.match((await valid.json()).sourceStatus.find(s=>s.source==="EPO OPS").error,/english_topic_required/);
+  assert.equal((await search(new URLSearchParams({...query,englishPatentTopic:"حصاد المياه"}))).status,400);
+});

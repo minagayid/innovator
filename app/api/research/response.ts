@@ -1,5 +1,6 @@
 import { parseResearchQuery } from "./input.ts";
 import { searchPapers, searchPatents } from "../../lib/unified-search.ts";
+import { patentCoverage } from "../../lib/patent-coverage.ts";
 import { exactDate, publicationWindow } from "../../lib/publication-cutoff.ts";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -29,14 +30,29 @@ export async function researchResponse(parameters: URLSearchParams) {
   if (cutoff === null || cutoffParams.length > 1) {
     return json({ error: "Provide one valid publication date as YYYY-MM-DD." }, 400);
   }
+  const englishInputs = parameters.getAll("englishPatentTopic");
+  const english = englishInputs[0] === undefined ? undefined : parseResearchQuery(englishInputs[0]);
+  if (englishInputs.length > 1 || (english && (!english.ok || !cutoff || !/[a-z]/i.test(english.query) || /\p{Script=Arabic}/u.test(english.query)))) {
+    return json({ error: "Provide one English patent topic with a publication cutoff." }, 400);
+  }
   const [
     { papers, statuses: paperStatuses, dateReview: paperDateReview },
     { patents, statuses: patentStatuses, dateReview: patentDateReview },
   ] = await Promise.all([
     searchPapers(parsed.query, cutoff),
-    searchPatents(parsed.query, cutoff),
+    searchPatents(parsed.query, cutoff, english?.ok ? english.query : undefined),
   ]);
   const sourceStatus = [...paperStatuses, ...patentStatuses];
+  const coverage = patentCoverage(patentStatuses);
+  // Queries are returned to the requesting UI, not written to provider-status logs.
+  const displayedSourceStatus = cutoff ? sourceStatus.map((entry) => {
+    if (entry.source === "Google Patents") return { ...entry, query: parsed.query };
+    if (entry.source === "EPO OPS" && !entry.error?.startsWith("english_topic_required") &&
+       !entry.error?.startsWith("not_configured")) {
+      return { ...entry, query: english?.ok ? english.query : parsed.query };
+    }
+    return entry;
+  }) : sourceStatus;
   const liveSources = sourceStatus.filter((entry) => entry.ok);
   const failedSources = sourceStatus.filter((entry) => !entry.ok && !entry.error?.startsWith("not_configured"));
 
@@ -47,11 +63,12 @@ export async function researchResponse(parameters: URLSearchParams) {
         error: "The research indexes are temporarily unavailable.",
         query: parsed.query,
         publicationCutoff: cutoff ?? null,
+        patentCoverage: coverage,
         results: [],
         papers: [],
         patents: [],
         sources: [],
-        sourceStatus,
+        sourceStatus: displayedSourceStatus,
         evidenceBoundary: EVIDENCE_BOUNDARY,
       },
       503,
@@ -65,6 +82,7 @@ export async function researchResponse(parameters: URLSearchParams) {
   // Backwards-compatible `results` keeps the old paper shape for the studio.
   const results = papers.map((item) => ({
     id: item.id,
+    kind: "paper",
     title: item.title,
     authors: item.authors,
     year: item.year,
@@ -76,6 +94,7 @@ export async function researchResponse(parameters: URLSearchParams) {
   }));
   const patentResults = patents.map((item) => ({
     id: item.id,
+    kind: "patent",
     title: item.title,
     authors: item.inventors,
     year: item.dates.publication ? Number.parseInt(item.dates.publication.slice(0, 4), 10) || null : null,
@@ -89,6 +108,7 @@ export async function researchResponse(parameters: URLSearchParams) {
   return json({
     query: parsed.query,
     publicationCutoff: cutoff ?? null,
+    patentCoverage: coverage,
     dateReview: cutoff ? { papers: paperDateReview ?? [], patents: patentDateReview ?? [] } : undefined,
     searchCoverage: cutoff ? {
       mode: "indexed_sample",
@@ -102,7 +122,7 @@ export async function researchResponse(parameters: URLSearchParams) {
     papers,
     patents,
     sources: [...new Set([...papers.map((item) => item.source), ...patents.map((item) => item.source)])],
-    sourceStatus,
+    sourceStatus: displayedSourceStatus,
     evidenceBoundary: EVIDENCE_BOUNDARY,
   });
 }

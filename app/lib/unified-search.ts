@@ -39,6 +39,7 @@ export type SourceStatus = {
   status?: number;
   error?: string;
   count: number;
+  partial?: boolean;
 };
 
 export type PaperItem = {
@@ -529,46 +530,41 @@ async function googlePatents(query: string, cutoff?: string): Promise<{ items: P
   // already collected. 3 attempts per page — Google answers 503 from
   // Vercel egress IPs intermittently, and a retry sometimes gets through.
   const collected: PatentItem[] = [];
-  let firstFailure: FetchOutcome | null = null;
+  let failure: FetchOutcome | null = null;
   let lastStatus: number | undefined;
   for (let page = 0; page < GOOGLE_PATENTS_MAX_PAGES; page++) {
     const out = await fetchText(googlePatentsPageUrl(query, page, cutoff), 12000, 0, 3);
-    if (!out.ok) {
-      if (page === 0) firstFailure = out;
+    if (!out.ok) { failure = out; break; }
+    const payload = parseJson(out.text);
+    const results = isRecord(payload?.results) ? payload.results : null;
+    if (!payload || !results || (!Array.isArray(results.cluster) && results.total_num_results !== 0)) {
+      failure = { ok: false, status: out.status, error: "Google Patents returned malformed search results", text: "" };
       break;
     }
     lastStatus = out.status;
-    const payload = parseJson(out.text);
-    if (!payload) {
-      if (page === 0) firstFailure = { ok: false, error: "Google Patents returned unparsable data", text: "" };
-      break;
-    }
     const pageItems = parseGooglePatents(payload);
     collected.push(...pageItems);
     if (pageItems.length < 10) break;
   }
-  if (collected.length === 0) {
-    const failure = firstFailure ?? { ok: false, error: "Google Patents request failed", text: "" };
+
+  if (failure && lastStatus === undefined) {
     console.log("unified-search Google Patents failed", failure.status ?? "", failure.error ?? "");
-    // Stale-cache fallback: Google 503s this endpoint from Vercel's shared
-    // egress IPs intermittently, and a failed fetch must not blank the
-    // patent tab when a previous good answer exists. Serve the last good
-    // results and say so — the data is real, just older than the TTL.
     if (cached && cached.items.length > 0) {
-      return { items: cached.items, status: { source: "Google Patents", ok: true, status: failure.status, count: cached.items.length, error: "served from cache — Google Patents is temporarily unavailable, showing last good results" } };
+      return { items: cached.items, status: { source: "Google Patents", ok: true, partial: true, status: failure.status, count: cached.items.length, error: "served from cache — Google Patents is temporarily unavailable, showing last good results" } };
     }
     return { items: [], status: { source: "Google Patents", ok: false, status: failure.status, error: failure.error ?? "Google Patents request failed", count: 0 } };
   }
-  // Dated searches must not let post-cutoff hits consume the result limit.
+
   const items = cutoff ? collected : dedupePatents(rankTopicRecords(query, collected)).slice(0, PATENT_TOTAL_LIMIT);
-  // Do not let a partial fetch downgrade a fuller cached answer: if pages
-  // 1–2 fail, the fresh 10 must not overwrite a cached 20.
-  if (cached && cached.items.length > items.length) {
-    return { items: cached.items, status: { source: "Google Patents", ok: true, status: lastStatus, count: cached.items.length, error: "served from cache — latest fetch was partial, showing last good results" } };
+  if (failure) {
+    const useCache = Boolean(cached && cached.items.length > items.length);
+    const retained = useCache && cached ? cached.items : items;
+    return { items: retained, status: {
+      source: "Google Patents", ok: true, partial: true, status: failure.status, count: retained.length,
+      error: useCache ? "served from cache — latest fetch was partial, showing last good results" :
+        "Later Google Patents page failed; only earlier pages are shown",
+    } };
   }
-  // Never cache an empty result: a filter miss or an upstream hiccup that
-  // yields zero patents must not poison the cache for an hour — the next
-  // request retries live instead.
   if (items.length > 0) {
     patentsCache.set(key, { at: Date.now(), items });
     if (patentsCache.size > 50) patentsCache.delete(patentsCache.keys().next().value as string);
@@ -705,14 +701,20 @@ export async function searchPapers(query: string, cutoff?: string): Promise<{ pa
   return { papers: ranked, statuses: reported, dateReview };
 }
 
-export async function searchPatents(query: string, cutoff?: string): Promise<{ patents: PatentItem[]; statuses: SourceStatus[]; dateReview?: PatentItem[] }> {
+export async function searchPatents(query: string, cutoff?: string, englishPatentTopic?: string): Promise<{ patents: PatentItem[]; statuses: SourceStatus[]; dateReview?: PatentItem[] }> {
   const patents: PatentItem[] = [];
   const statuses: SourceStatus[] = [usptoStatus()];
   // Google Patents and EPO OPS run in parallel; either may fail without
   // taking the other (or the papers) down. EPO OPS degrades to
   // not_configured when its env vars are absent, so the stub status it
   // used to contribute is now the live client's own status.
-  const jobs = [googlePatents(query, cutoff), searchEpoOps(query, undefined, cutoff)].map(async (job, index) => {
+  const epoQuery = englishPatentTopic || query;
+  const needsEnglish = cutoff && /[\p{Script=Arabic}]/u.test(epoQuery);
+  const epo = needsEnglish ? Promise.resolve({
+    items: [],
+    status: { source: "EPO OPS", ok: false, error: "english_topic_required: EPO title/abstract search needs English text", count: 0 },
+  }) : searchEpoOps(epoQuery, undefined, cutoff);
+  const jobs = [googlePatents(query, cutoff), epo].map(async (job, index) => {
     try {
       const result = await job;
       patents.push(...result.items);
@@ -728,8 +730,16 @@ export async function searchPatents(query: string, cutoff?: string): Promise<{ p
   }
   const date = (item: PatentItem) => classifyPublication(item.dates.publication, cutoff!, true);
   const included = cutoff ? patents.filter((item) => date(item) === "in_scope") : patents;
-  const ranked = dedupePatents(rankTopicRecords(query, included)).slice(0, PATENT_TOTAL_LIMIT);
-  const dateReview = cutoff ? dedupePatents(rankTopicRecords(query, patents.filter((item) => date(item) === "date_unverified"))).filter((item) => !ranked.some((match) => match.publication_number.toLowerCase() === item.publication_number.toLowerCase())).slice(0, 12) : undefined;
+  // EPO can use a separately supplied English topic. Never rank those records against Arabic terms.
+  const rank = (rows: PatentItem[]) => {
+    if (!englishPatentTopic || englishPatentTopic === query) return rankTopicRecords(query, rows);
+    const google = rankTopicRecords(query, rows.filter((row) => row.source !== "EPO OPS"));
+    const epo = rankTopicRecords(epoQuery, rows.filter((row) => row.source === "EPO OPS"));
+    return Array.from({ length: Math.max(google.length, epo.length) }, (_, i) =>
+      [google[i], epo[i]].filter((row): row is PatentItem => Boolean(row))).flat();
+  };
+  const ranked = dedupePatents(rank(included)).slice(0, PATENT_TOTAL_LIMIT);
+  const dateReview = cutoff ? dedupePatents(rank(patents.filter((item) => date(item) === "date_unverified"))).filter((item) => !ranked.some((match) => match.publication_number.toLowerCase() === item.publication_number.toLowerCase())).slice(0, 12) : undefined;
   if (cutoff) reported.forEach((entry) => { entry.count = included.filter((item) => item.source === entry.source).length; });
   return { patents: ranked, statuses: reported, dateReview };
 }

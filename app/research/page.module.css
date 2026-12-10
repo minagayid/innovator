@@ -125,3 +125,6 @@
 .datedList span { display: block; font-size: .85rem; }
 .sourceStatus { margin-top: .75rem; }
 @media (max-width: 680px) { .datedForm { grid-template-columns: minmax(0,1fr); } }
+
+.englishTopic { grid-column: 1 / -1; }
+.englishTopic button { margin: .4rem .4rem 0 0; }
