@@ -31,6 +31,7 @@
  */
 
 import { searchEpoOps } from "./epo-ops.ts";
+import { classifyPublication, crossrefParts, nextDate, publicationWindow, pubmedDate } from "./publication-cutoff.ts";
 
 export type SourceStatus = {
   source: string;
@@ -49,6 +50,7 @@ export type PaperItem = {
   abstract: string;
   authors: string[];
   year: number | null;
+  publicationDate?: string | null;
   venue: string;
   url: string;
   rights: string;
@@ -159,11 +161,12 @@ function reconstructAbstract(index: unknown, max = 1400): string {
 
 /* ---------------- papers ---------------- */
 
-async function openAlex(query: string): Promise<{ items: PaperItem[]; status: SourceStatus }> {
+async function openAlex(query: string, cutoff?: string): Promise<{ items: PaperItem[]; status: SourceStatus }> {
   const url = new URL("https://api.openalex.org/works");
   url.searchParams.set("search", query);
   url.searchParams.set("per-page", String(PAPER_PER_SOURCE_LIMIT));
-  url.searchParams.set("select", "id,title,publication_year,authorships,primary_location,doi,cited_by_count,abstract_inverted_index");
+  url.searchParams.set("select", "id,title,publication_year,publication_date,authorships,primary_location,doi,cited_by_count,abstract_inverted_index");
+  if (cutoff) url.searchParams.set("filter", `to_publication_date:${cutoff}`);
   // Optional free key (email registration, no payment) raises the shared
   // daily budget 10x. Without it the shared keyless budget can be exhausted
   // (HTTP 429) — that is reported, not hidden. Key is set as
@@ -193,7 +196,7 @@ async function openAlex(query: string): Promise<{ items: PaperItem[]; status: So
     return [{
       id: clean(row.id, 300) || urlValue, type: "paper" as const, source: "OpenAlex",
       doi: doi || null, title, abstract: reconstructAbstract(row.abstract_inverted_index),
-      authors, year: typeof row.publication_year === "number" ? row.publication_year : null,
+      authors, publicationDate: publicationWindow(row.publication_date)?.display ?? null, year: typeof row.publication_year === "number" ? row.publication_year : null,
       venue: clean(source?.display_name || "OpenAlex record", 160), url: urlValue,
       rights: "CC0 metadata (OpenAlex)", last_checked: NOW(), relevance: relevanceFor(index), evidence: "sourced" as const,
     }];
@@ -201,11 +204,12 @@ async function openAlex(query: string): Promise<{ items: PaperItem[]; status: So
   return { items, status: { source: "OpenAlex", ok: true, status: out.status, count: items.length } };
 }
 
-async function crossref(query: string): Promise<{ items: PaperItem[]; status: SourceStatus }> {
+async function crossref(query: string, cutoff?: string): Promise<{ items: PaperItem[]; status: SourceStatus }> {
   const url = new URL("https://api.crossref.org/works");
   url.searchParams.set("query", query);
   url.searchParams.set("rows", String(PAPER_PER_SOURCE_LIMIT));
   url.searchParams.set("select", "DOI,title,author,published,container-title,URL,abstract");
+  if (cutoff) url.searchParams.set("filter", `until-pub-date:${cutoff}`);
   url.searchParams.set("mailto", "research@innovator.local");
   const out = await fetchText(url);
   if (!out.ok) {
@@ -230,7 +234,7 @@ async function crossref(query: string): Promise<{ items: PaperItem[]; status: So
     if (!title || !urlValue) return [];
     return [{
       id: doi || urlValue, type: "paper" as const, source: "Crossref", doi: doi || null, title,
-      abstract: clean(row.abstract, 1400), authors, year,
+      abstract: clean(row.abstract, 1400), authors, year, publicationDate: crossrefParts(parts[0]),
       venue: clean(Array.isArray(row["container-title"]) ? row["container-title"][0] : "Crossref record", 160),
       url: urlValue, rights: "Crossref metadata", last_checked: NOW(), relevance: relevanceFor(index), evidence: "sourced" as const,
     }];
@@ -238,9 +242,9 @@ async function crossref(query: string): Promise<{ items: PaperItem[]; status: So
   return { items, status: { source: "Crossref", ok: true, status: out.status, count: items.length } };
 }
 
-async function europePmc(query: string): Promise<{ items: PaperItem[]; status: SourceStatus }> {
+async function europePmc(query: string, cutoff?: string): Promise<{ items: PaperItem[]; status: SourceStatus }> {
   const url = new URL("https://www.ebi.ac.uk/europepmc/webservices/rest/search");
-  url.searchParams.set("query", query);
+  url.searchParams.set("query", cutoff ? `(${query}) AND FIRST_PDATE:[* TO ${cutoff}]` : query);
   url.searchParams.set("format", "json");
   url.searchParams.set("pageSize", String(PAPER_PER_SOURCE_LIMIT));
   url.searchParams.set("resultType", "core");
@@ -266,6 +270,7 @@ async function europePmc(query: string): Promise<{ items: PaperItem[]; status: S
       id: doi || pmid || urlValue, type: "paper" as const, source: "Europe PMC", doi: doi || null, title,
       abstract: clean(row.abstractText, 1400),
       authors: clean(row.authorString, 400).split(/,\s*/).filter(Boolean).slice(0, 4),
+      publicationDate: publicationWindow(row.electronicPublicationDate)?.display ?? null,
       year: typeof row.pubYear === "string" ? Number.parseInt(row.pubYear, 10) || null : null,
       venue: clean(journalTitle?.title || journalTitle?.isoabbreviation || "Europe PMC record", 160),
       url: urlValue, rights: clean(row.isOpenAccess === "Y" ? "Open access" : "Europe PMC metadata", 120),
@@ -275,10 +280,15 @@ async function europePmc(query: string): Promise<{ items: PaperItem[]; status: S
   return { items, status: { source: "Europe PMC", ok: true, status: out.status, count: items.length } };
 }
 
-async function pubmed(query: string): Promise<{ items: PaperItem[]; status: SourceStatus }> {
+async function pubmed(query: string, cutoff?: string): Promise<{ items: PaperItem[]; status: SourceStatus }> {
   const searchUrl = new URL("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi");
   searchUrl.searchParams.set("db", "pubmed");
   searchUrl.searchParams.set("term", query);
+  if (cutoff) {
+    searchUrl.searchParams.set("datetype", "pdat");
+    searchUrl.searchParams.set("mindate", "0001/01/01");
+    searchUrl.searchParams.set("maxdate", cutoff.replace(/-/g, "/"));
+  }
   searchUrl.searchParams.set("retmode", "json");
   searchUrl.searchParams.set("retmax", String(PAPER_PER_SOURCE_LIMIT));
   searchUrl.searchParams.set("tool", "innovator");
@@ -314,18 +324,19 @@ async function pubmed(query: string): Promise<{ items: PaperItem[]; status: Sour
     const year = /^\d{4}/.test(pubdate) ? Number.parseInt(pubdate.slice(0, 4), 10) : null;
     return [{
       id, type: "paper" as const, source: "PubMed", doi: clean(row.doi, 200) || null, title, abstract: "",
-      authors, year, venue: clean(row.fulljournalname, 160), url: urlValue,
+      authors, year, publicationDate: pubmedDate(pubdate), venue: clean(row.fulljournalname, 160), url: urlValue,
       rights: "PubMed metadata (NCBI)", last_checked: NOW(), relevance: relevanceFor(index), evidence: "sourced" as const,
     }];
   });
   return { items, status: { source: "PubMed", ok: true, status: summary.status, count: items.length } };
 }
 
-async function semanticScholar(query: string): Promise<{ items: PaperItem[]; status: SourceStatus }> {
+async function semanticScholar(query: string, cutoff?: string): Promise<{ items: PaperItem[]; status: SourceStatus }> {
   const url = new URL("https://api.semanticscholar.org/graph/v1/paper/search");
   url.searchParams.set("query", query);
   url.searchParams.set("limit", String(PAPER_PER_SOURCE_LIMIT));
-  url.searchParams.set("fields", "title,abstract,authors,year,venue,externalIds,url,citationCount");
+  if (cutoff) url.searchParams.set("publicationDateOrYear", `-${cutoff}`);
+  url.searchParams.set("fields", "title,abstract,authors,year,publicationDate,venue,externalIds,url,citationCount");
   const out = await fetchText(url);
   if (!out.ok) {
     // Unauthenticated Semantic Scholar shares one global quota and is
@@ -346,6 +357,7 @@ async function semanticScholar(query: string): Promise<{ items: PaperItem[]; sta
       id: clean(row.paperId, 200) || urlValue, type: "paper" as const, source: "Semantic Scholar",
       doi: doi || null, title, abstract: clean(row.abstract, 1400),
       authors: Array.isArray(row.authors) ? row.authors.slice(0, 4).map((item) => clean(isRecord(item) ? item.name : "", 120)).filter(Boolean) : [],
+      publicationDate: publicationWindow(row.publicationDate)?.display ?? null,
       year: typeof row.year === "number" ? row.year : null, venue: clean(row.venue || "Semantic Scholar record", 160),
       url: urlValue, rights: "Semantic Scholar metadata", last_checked: NOW(), relevance: relevanceFor(index), evidence: "sourced" as const,
     }];
@@ -393,7 +405,7 @@ async function arxiv(query: string): Promise<{ items: PaperItem[]; status: Sourc
     const year = /^\d{4}/.test(entry.published) ? Number.parseInt(entry.published.slice(0, 4), 10) : null;
     return {
       id: entry.id, type: "paper" as const, source: "arXiv", doi: null, title: clean(entry.title, 300),
-      abstract: clean(entry.summary, 1400), authors: entry.authors.slice(0, 4), year, venue: "arXiv preprint",
+      abstract: clean(entry.summary, 1400), authors: entry.authors.slice(0, 4), year, publicationDate: publicationWindow(entry.published)?.display ?? null, venue: "arXiv preprint",
       url: entry.id, rights: "arXiv preprint (CC / arXiv licence)", last_checked: NOW(), relevance: relevanceFor(index), evidence: "sourced" as const,
     };
   });
@@ -423,6 +435,7 @@ async function core(query: string): Promise<{ items: PaperItem[]; status: Source
       id: doi || clean(row.id, 200) || urlValue, type: "paper" as const, source: "CORE", doi: doi || null, title,
       abstract: clean(row.abstract, 1400),
       authors: Array.isArray(row.authors) ? row.authors.slice(0, 4).map((item) => clean(isRecord(item) ? item.name : "", 120)).filter(Boolean) : [],
+      publicationDate: publicationWindow(published)?.display ?? null,
       year: /^\d{4}/.test(published) ? Number.parseInt(published.slice(0, 4), 10) : null,
       venue: clean(row.publisher || "CORE record", 160), url: urlValue,
       rights: "CORE open-access metadata", last_checked: NOW(), relevance: relevanceFor(index), evidence: "sourced" as const,
@@ -494,14 +507,17 @@ const PATENTS_CACHE_TTL_MS = 60 * 60 * 1000;
  * travels inside the `url` parameter, exactly as the Google Patents web
  * UI sends it.
  */
-export function googlePatentsPageUrl(query: string, page: number): URL {
+export function googlePatentsPageUrl(query: string, page: number, cutoff?: string): URL {
   const url = new URL("https://patents.google.com/xhr/query");
-  url.searchParams.set("url", new URLSearchParams({ q: query, page: String(page) }).toString());
+  const params = new URLSearchParams({ q: query, page: String(page) });
+  const exclusiveEnd = cutoff ? nextDate(cutoff) : null;
+  if (exclusiveEnd) params.set("before", `publication:${exclusiveEnd.replace(/-/g, "")}`);
+  url.searchParams.set("url", params.toString());
   return url;
 }
 
-async function googlePatents(query: string): Promise<{ items: PatentItem[]; status: SourceStatus }> {
-  const key = query.toLowerCase().trim();
+async function googlePatents(query: string, cutoff?: string): Promise<{ items: PatentItem[]; status: SourceStatus }> {
+  const key = JSON.stringify([query.toLowerCase().trim(), cutoff ?? null]);
   const cached = patentsCache.get(key);
   if (cached && Date.now() - cached.at < PATENTS_CACHE_TTL_MS) {
     return { items: cached.items, status: { source: "Google Patents", ok: true, count: cached.items.length, error: "served from 60-minute cache" } };
@@ -516,7 +532,7 @@ async function googlePatents(query: string): Promise<{ items: PatentItem[]; stat
   let firstFailure: FetchOutcome | null = null;
   let lastStatus: number | undefined;
   for (let page = 0; page < GOOGLE_PATENTS_MAX_PAGES; page++) {
-    const out = await fetchText(googlePatentsPageUrl(query, page), 12000, 0, 3);
+    const out = await fetchText(googlePatentsPageUrl(query, page, cutoff), 12000, 0, 3);
     if (!out.ok) {
       if (page === 0) firstFailure = out;
       break;
@@ -543,7 +559,8 @@ async function googlePatents(query: string): Promise<{ items: PatentItem[]; stat
     }
     return { items: [], status: { source: "Google Patents", ok: false, status: failure.status, error: failure.error ?? "Google Patents request failed", count: 0 } };
   }
-  const items = dedupePatents(rankTopicRecords(query, collected)).slice(0, PATENT_TOTAL_LIMIT);
+  // Dated searches must not let post-cutoff hits consume the result limit.
+  const items = cutoff ? collected : dedupePatents(rankTopicRecords(query, collected)).slice(0, PATENT_TOTAL_LIMIT);
   // Do not let a partial fetch downgrade a fuller cached answer: if pages
   // 1–2 fail, the fresh 10 must not overwrite a cached 20.
   if (cached && cached.items.length > items.length) {
@@ -644,35 +661,58 @@ export function dedupePatents(items: PatentItem[]): PatentItem[] {
   });
 }
 
-export async function searchPapers(query: string): Promise<{ papers: PaperItem[]; statuses: SourceStatus[] }> {
+async function waitForSources(jobs: Promise<unknown>[], timeoutMs: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([Promise.allSettled(jobs), new Promise((resolve) => { timer = setTimeout(resolve, timeoutMs); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function searchPapers(query: string, cutoff?: string): Promise<{ papers: PaperItem[]; statuses: SourceStatus[]; dateReview?: PaperItem[] }> {
   const papers: PaperItem[] = [];
   const statuses: SourceStatus[] = [];
-  const jobs = [openAlex(query), crossref(query), europePmc(query), pubmed(query), semanticScholar(query), arxiv(query), core(query)].map(
-    async (job) => {
+  const scheduled = [
+    ["OpenAlex", openAlex(query, cutoff)], ["Crossref", crossref(query, cutoff)],
+    ["Europe PMC", europePmc(query, cutoff)], ["PubMed", pubmed(query, cutoff)],
+    ["Semantic Scholar", semanticScholar(query, cutoff)], ["arXiv", arxiv(query)], ["CORE", core(query)],
+  ] as const;
+  const jobs = scheduled.map(
+    async ([source, job]) => {
       try {
         const result = await job;
         papers.push(...result.items);
         statuses.push(result.status);
       } catch (cause) {
-        statuses.push({ source: "unknown", ok: false, error: cause instanceof Error ? cause.message : String(cause), count: 0 });
+        statuses.push({ source, ok: false, error: cause instanceof Error ? cause.message : String(cause), count: 0 });
       }
     },
   );
   // Hard 20s cap: return whatever succeeded so far instead of holding the
   // whole search hostage to one slow index. A 503 is only returned when
   // NOTHING succeeded (handled by the route).
-  await Promise.race([Promise.allSettled(jobs), new Promise((resolve) => setTimeout(resolve, 20000))]);
-  return { papers: dedupePapers(rankTopicRecords(query, papers)).slice(0, PAPER_TOTAL_LIMIT), statuses };
+  await waitForSources(jobs, 20000);
+  const reported = [...statuses];
+  for (const [source] of scheduled) if (!reported.some((item) => item.source === source)) {
+    reported.push({ source, ok: false, error: "Source exceeded the search deadline", count: 0 });
+  }
+  const date = (item: PaperItem) => classifyPublication(item.publicationDate ?? (item.year ? String(item.year) : null), cutoff!);
+  const included = cutoff ? papers.filter((item) => date(item) === "in_scope") : papers;
+  const ranked = dedupePapers(rankTopicRecords(query, included)).slice(0, PAPER_TOTAL_LIMIT);
+  const dateReview = cutoff ? dedupePapers(rankTopicRecords(query, papers.filter((item) => date(item) === "date_unverified"))).filter((item) => !ranked.some((match) => (match.doi || match.title).toLowerCase() === (item.doi || item.title).toLowerCase())).slice(0, 12) : undefined;
+  if (cutoff) reported.forEach((entry) => { entry.count = included.filter((item) => item.source === entry.source).length; });
+  return { papers: ranked, statuses: reported, dateReview };
 }
 
-export async function searchPatents(query: string): Promise<{ patents: PatentItem[]; statuses: SourceStatus[] }> {
+export async function searchPatents(query: string, cutoff?: string): Promise<{ patents: PatentItem[]; statuses: SourceStatus[]; dateReview?: PatentItem[] }> {
   const patents: PatentItem[] = [];
   const statuses: SourceStatus[] = [usptoStatus()];
   // Google Patents and EPO OPS run in parallel; either may fail without
   // taking the other (or the papers) down. EPO OPS degrades to
   // not_configured when its env vars are absent, so the stub status it
   // used to contribute is now the live client's own status.
-  const jobs = [googlePatents(query), searchEpoOps(query)].map(async (job, index) => {
+  const jobs = [googlePatents(query, cutoff), searchEpoOps(query, undefined, cutoff)].map(async (job, index) => {
     try {
       const result = await job;
       patents.push(...result.items);
@@ -681,6 +721,15 @@ export async function searchPatents(query: string): Promise<{ patents: PatentIte
       statuses.unshift({ source: index === 0 ? "Google Patents" : "EPO OPS", ok: false, error: cause instanceof Error ? cause.message : String(cause), count: 0 });
     }
   });
-  await Promise.race([Promise.allSettled(jobs), new Promise((resolve) => setTimeout(resolve, 15000))]);
-  return { patents: dedupePatents(rankTopicRecords(query, patents)).slice(0, PATENT_TOTAL_LIMIT), statuses };
+  await waitForSources(jobs, 15000);
+  const reported = [...statuses];
+  for (const source of ["Google Patents", "EPO OPS"]) if (!reported.some((item) => item.source === source)) {
+    reported.push({ source, ok: false, error: "Source exceeded the search deadline", count: 0 });
+  }
+  const date = (item: PatentItem) => classifyPublication(item.dates.publication, cutoff!, true);
+  const included = cutoff ? patents.filter((item) => date(item) === "in_scope") : patents;
+  const ranked = dedupePatents(rankTopicRecords(query, included)).slice(0, PATENT_TOTAL_LIMIT);
+  const dateReview = cutoff ? dedupePatents(rankTopicRecords(query, patents.filter((item) => date(item) === "date_unverified"))).filter((item) => !ranked.some((match) => match.publication_number.toLowerCase() === item.publication_number.toLowerCase())).slice(0, 12) : undefined;
+  if (cutoff) reported.forEach((entry) => { entry.count = included.filter((item) => item.source === entry.source).length; });
+  return { patents: ranked, statuses: reported, dateReview };
 }

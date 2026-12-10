@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { CSSProperties, FormEvent, useState } from "react";
 import styles from "./page.module.css";
+import DatedResearch from "./dated-research";
 
 type ScholarPaper = {
   source?: "OpenAlex" | "Crossref";
@@ -93,6 +94,8 @@ export default function ResearchLab() {
             then hands everything to the studio as the evidence base for a new invention candidate.
           </p>
         </section>
+
+        <DatedResearch />
 
         <form className={`${styles.search} reveal`} style={{ "--d": "80ms" } as CSSProperties} onSubmit={search}>
           <input

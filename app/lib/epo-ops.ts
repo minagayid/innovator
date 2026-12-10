@@ -101,14 +101,17 @@ function normalizeOpsDate(value: unknown): string {
  * Title/abstract phrase search. Embedded backslashes and double quotes
  * are CQL-escaped so a user query can never break out of the phrase.
  */
-export function buildEpoCql(query: string): string {
+import { exactDate } from "./publication-cutoff.ts";
+
+export function buildEpoCql(query: string, cutoff?: string): string {
   const escaped = query.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-  return `ta="${escaped}"`;
+  const phrase = `ta="${escaped}"`;
+  return cutoff && exactDate(cutoff) ? `${phrase} AND pd <= "${cutoff.replace(/-/g, "")}" AND pd > "00000000"` : phrase;
 }
 
-export function epoOpsSearchUrl(query: string): URL {
+export function epoOpsSearchUrl(query: string, cutoff?: string): URL {
   const url = new URL(EPO_OPS_SEARCH_BASE);
-  url.searchParams.set("q", buildEpoCql(query));
+  url.searchParams.set("q", buildEpoCql(query, cutoff));
   return url;
 }
 
@@ -585,8 +588,8 @@ function failureReason(cause: unknown): string {
   return String(cause);
 }
 
-async function fetchBiblio(query: string, token: string, fetchImpl: OpsFetch): Promise<{ ok: boolean; status: number; text: string }> {
-  const response = await fetchImpl(epoOpsSearchUrl(query), {
+async function fetchBiblio(query: string, token: string, fetchImpl: OpsFetch, cutoff?: string): Promise<{ ok: boolean; status: number; text: string }> {
+  const response = await fetchImpl(epoOpsSearchUrl(query, cutoff), {
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: "application/json",
@@ -598,10 +601,10 @@ async function fetchBiblio(query: string, token: string, fetchImpl: OpsFetch): P
 }
 
 /** One search attempt, with a single retry (1 s delay) on 429/5xx. */
-async function attemptSearch(query: string, token: string, fetchImpl: OpsFetch): Promise<{ ok: boolean; status: number; text: string }> {
+async function attemptSearch(query: string, token: string, fetchImpl: OpsFetch, cutoff?: string): Promise<{ ok: boolean; status: number; text: string }> {
   let last: { ok: boolean; status: number; text: string } = { ok: false, status: 0, text: "" };
   for (let attempt = 0; attempt < 2; attempt++) {
-    last = await fetchBiblio(query, token, fetchImpl);
+    last = await fetchBiblio(query, token, fetchImpl, cutoff);
     if (last.ok) return last;
     if ((last.status === 429 || last.status >= 500) && attempt === 0) {
       await sleep(EPO_OPS_RETRY_DELAY_MS);
@@ -650,6 +653,7 @@ function searchErrorReason(status: number): string {
 export async function searchEpoOps(
   query: string,
   fetchImpl: OpsFetch = globalThis.fetch,
+  cutoff?: string,
 ): Promise<{ items: PatentItem[]; status: SourceStatus }> {
   if (!readCredentials()) {
     return {
@@ -659,11 +663,11 @@ export async function searchEpoOps(
   }
   try {
     let token = await getAccessToken(fetchImpl);
-    let result = await attemptSearch(query, token, fetchImpl);
+    let result = await attemptSearch(query, token, fetchImpl, cutoff);
     if (result.status === 401) {
       // The token may have expired mid-flight: refresh once, retry once.
       token = await getAccessToken(fetchImpl, true);
-      result = await attemptSearch(query, token, fetchImpl);
+      result = await attemptSearch(query, token, fetchImpl, cutoff);
     }
     if (!result.ok) {
       const reason = searchErrorReason(result.status);

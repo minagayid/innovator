@@ -861,6 +861,7 @@ export default function Home() {
 
           <section id="bridge" className={`${styles.panel} ${styles.researchPanel}`} aria-labelledby="bridge-title">
             <div className={styles.panelHeader}><div><p className={styles.kicker}>Stage 02 · Bridge</p><h2 id="bridge-title">Bring in a source before you make a claim.</h2><p>Search OpenAlex, Crossref, Europe PMC, PubMed, Semantic Scholar, arXiv, CORE, and Google Patents for mechanisms, bottlenecks, and field language. These are sourced navigation records—not peer review, truth, novelty, or patentability determinations.</p></div><span className={styles.step}>02</span></div>
+            <p><Link href="/research#dated-search" className={styles.quiet}>Search papers and patents by publication date ↗</Link></p>
             <form className={styles.researchForm} onSubmit={searchResearch}>
               <label className={styles.visuallyHidden} htmlFor="research-query">Search mechanism, field, or bottleneck</label>
               <input id="research-query" className={styles.researchInput} value={researchQuery} onChange={(event) => setResearchQuery(event.target.value)} placeholder="Search mechanism, field, or bottleneck" maxLength={180} />
@@ -936,6 +937,7 @@ export default function Home() {
     <section id="assistant" className="assistant" aria-labelledby="assistant-heading">
       <h2 id="assistant-heading">Ask Innovator</h2>
       <p>Ask about a problem or idea: I search open research and patent prior art and show you the sourced evidence.</p>
+      <p><Link href="/research#dated-search" className={styles.quiet}>Search by publication date ↗</Link></p>
       <p className="assistant-note">Your messages and this page&apos;s data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>
       <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
       <div id="agent-app">

@@ -1,13 +1,11 @@
 import type { Plugin } from "vite";
 import { lookupScholar } from "../app/lib/scholar-lookup.ts";
 import { parseResearchQuery } from "../app/api/research/input.ts";
-import { searchPapers, searchPatents } from "../app/lib/unified-search.ts";
+import { searchPatents } from "../app/lib/unified-search.ts";
 
-const EVIDENCE_BOUNDARY =
-  "These are sourced records for research navigation, not peer-review, truth, novelty, or patentability determinations.";
+import { researchResponse } from "../app/api/research/response.ts";
 const PATENT_BOUNDARY =
   "These are sourced patent records for research navigation, not peer-review, truth, novelty, freedom-to-operate, or patentability determinations.";
-const UNAVAILABLE = "The research indexes are temporarily unavailable.";
 const PATENT_UNAVAILABLE = "The patent indexes are temporarily unavailable.";
 
 const json = (body: unknown, status = 200) =>
@@ -15,37 +13,6 @@ const json = (body: unknown, status = 200) =>
     status,
     headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
   });
-
-async function researchResponse(parameters: URLSearchParams): Promise<Response> {
-  const parsed = parseResearchQuery(parameters.get("q"));
-  if (!parsed.ok) return json({ error: parsed.error }, 400);
-  const [{ papers, statuses: paperStatuses }, { patents, statuses: patentStatuses }] = await Promise.all([
-    searchPapers(parsed.query),
-    searchPatents(parsed.query),
-  ]);
-  const sourceStatus = [...paperStatuses, ...patentStatuses];
-  if (!sourceStatus.some((entry) => entry.ok)) {
-    console.log("research search outage", JSON.stringify(sourceStatus));
-    return json({ error: UNAVAILABLE, query: parsed.query, results: [], papers: [], patents: [], sources: [], sourceStatus, evidenceBoundary: EVIDENCE_BOUNDARY }, 503);
-  }
-  const results = papers.map((item) => ({
-    id: item.id, title: item.title, authors: item.authors, year: item.year, venue: item.venue, url: item.url, source: item.source, evidence: item.evidence,
-  }));
-  const patentResults = patents.map((item) => ({
-    id: item.id, title: item.title, authors: item.inventors,
-    year: item.dates.publication ? Number.parseInt(item.dates.publication.slice(0, 4), 10) || null : null,
-    venue: item.assignee || "Patent record", url: item.url, source: item.source, evidence: item.evidence,
-  }));
-  return json({
-    query: parsed.query,
-    results: [...results, ...patentResults],
-    papers,
-    patents,
-    sources: [...new Set([...papers.map((item) => item.source), ...patents.map((item) => item.source)])],
-    sourceStatus,
-    evidenceBoundary: EVIDENCE_BOUNDARY,
-  });
-}
 
 async function patentResponse(parameters: URLSearchParams): Promise<Response> {
   const parsed = parseResearchQuery(parameters.get("q"));
