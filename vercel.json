@@ -1,1 +1,158 @@
-{"framework":"container","headers":[{"headers":[{"key":"Access-Control-Allow-Origin","value":"*"}],"source":"/agent-manifest.json"},{"headers":[{"key":"Access-Control-Allow-Origin","value":"*"}],"source":"/innovator_research.network.json"},{"headers":[{"key":"Access-Control-Allow-Origin","value":"*"}],"source":"/links.json"},{"headers":[{"key":"Access-Control-Allow-Origin","value":"*"}],"source":"/agent-mcp.json"},{"headers":[{"key":"Access-Control-Allow-Origin","value":"*"}],"source":"/.well-known/nsdeploy.json"},{"headers":[{"key":"Access-Control-Allow-Origin","value":"*"}],"source":"/.well-known/nsdeploy-agent.json"},{"headers":[{"key":"Content-Security-Policy","value":"default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'"}],"source":"/runtime/sandbox-worker.js"}]}
+{
+  "framework": "container",
+  "headers": [
+    {
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ],
+      "source": "/agent-manifest.json"
+    },
+    {
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ],
+      "source": "/innovator_research.network.json"
+    },
+    {
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ],
+      "source": "/links.json"
+    },
+    {
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ],
+      "source": "/agent-mcp.json"
+    },
+    {
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ],
+      "source": "/.well-known/nsdeploy.json"
+    },
+    {
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ],
+      "source": "/.well-known/nsdeploy-agent.json"
+    },
+    {
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'"
+        }
+      ],
+      "source": "/runtime/sandbox-worker.js"
+    },
+    {
+      "source": "/runtime/action-transport.js",
+      "headers": [
+        {
+          "key": "Vercel-CDN-Cache-Control",
+          "value": "public, s-maxage=300"
+        }
+      ]
+    },
+    {
+      "source": "/runtime/web-crypto.js",
+      "headers": [
+        {
+          "key": "Vercel-CDN-Cache-Control",
+          "value": "public, s-maxage=300"
+        }
+      ]
+    },
+    {
+      "source": "/runtime/execution-stream.js",
+      "headers": [
+        {
+          "key": "Vercel-CDN-Cache-Control",
+          "value": "public, s-maxage=300"
+        }
+      ]
+    },
+    {
+      "source": "/runtime/in-use-line.js",
+      "headers": [
+        {
+          "key": "Vercel-CDN-Cache-Control",
+          "value": "public, s-maxage=300"
+        }
+      ]
+    },
+    {
+      "source": "/runtime/cruse.js",
+      "headers": [
+        {
+          "key": "Vercel-CDN-Cache-Control",
+          "value": "public, s-maxage=300"
+        }
+      ]
+    },
+    {
+      "source": "/runtime/runner.js",
+      "headers": [
+        {
+          "key": "Vercel-CDN-Cache-Control",
+          "value": "public, s-maxage=300"
+        }
+      ]
+    },
+    {
+      "source": "/runtime/ui.js",
+      "headers": [
+        {
+          "key": "Vercel-CDN-Cache-Control",
+          "value": "public, s-maxage=300"
+        }
+      ]
+    },
+    {
+      "source": "/runtime/provider-error.js",
+      "headers": [
+        {
+          "key": "Vercel-CDN-Cache-Control",
+          "value": "public, s-maxage=300"
+        }
+      ]
+    },
+    {
+      "source": "/runtime/trusted-types.js",
+      "headers": [
+        {
+          "key": "Vercel-CDN-Cache-Control",
+          "value": "public, s-maxage=300"
+        }
+      ]
+    },
+    {
+      "source": "/favicon.svg",
+      "headers": [
+        {
+          "key": "Vercel-CDN-Cache-Control",
+          "value": "public, s-maxage=300"
+        }
+      ]
+    }
+  ]
+}
