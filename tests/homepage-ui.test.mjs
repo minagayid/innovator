@@ -153,8 +153,9 @@ test("AI consent is explicit, shown before any external call, and remembered onl
   // The gateway is never called with consent hardcoded in code: both call
   // sites send the boolean that came back from the confirm dialog.
   assert.doesNotMatch(page, /consent: true/);
-  assert.match(page, /body: JSON\.stringify\(\{ project: "innovator", consent, input \}\)/);
+  assert.match(page, /body: JSON\.stringify\(\{ project: "innovator", consent, groqConsent, input \}\)/);
 
+  assert.equal((page.match(/const groqConsent = window\.confirm/g) || []).length, 2);
   // Both dialogs name the destination and the exact payload categories.
   assert.match(page, /Send your category, problem, follow-up answers, target users, existing approaches, constraints and success criteria to Cloudflare Workers AI through project-ai-gateway\.minagayid\.workers\.dev/);
   assert.match(page, /Send the first 500 characters of your search query to Cloudflare Workers AI through project-ai-gateway\.minagayid\.workers\.dev for translation\? Cancel to search the public indexes in the original language\./);

@@ -79,9 +79,9 @@ function isStructuredDisclosure(value: unknown): value is StructuredDisclosure {
     && Array.isArray(value.components) && value.components.every((item) => typeof item === "string")
     && Array.isArray(value.keywords) && value.keywords.every((item) => typeof item === "string")
     && Array.isArray(value.missingQuestions) && value.missingQuestions.every((item) => typeof item === "string")
-    && (value.mode === "live" || value.mode === "gemini-live" || value.mode === "huggingface-live" || value.mode === "freellmapi-live" || value.mode === "kilo-free-live" || value.mode === "demo-fallback" || value.mode === "cloudflare-free-live")
+    && (value.mode === "live" || value.mode === "gemini-live" || value.mode === "huggingface-live" || value.mode === "freellmapi-live" || value.mode === "kilo-free-live" || value.mode === "demo-fallback" || value.mode === "groq-live" || value.mode === "cloudflare-free-live")
     && (value.provenance.kind === "model-assisted-draft" || value.provenance.kind === "deterministic-fallback")
-    && (value.provenance.provider === "OpenAI" || value.provenance.provider === "Gemini" || value.provenance.provider === "Hugging Face" || value.provenance.provider === "FreeLLMAPI" || value.provenance.provider === "Kilo Gateway" || value.provenance.provider === "Cloudflare Workers AI" || value.provenance.provider === null)
+    && (value.provenance.provider === "OpenAI" || value.provenance.provider === "Gemini" || value.provenance.provider === "Hugging Face" || value.provenance.provider === "FreeLLMAPI" || value.provenance.provider === "Kilo Gateway" || value.provenance.provider === "Groq" || value.provenance.provider === "Cloudflare Workers AI" || value.provenance.provider === null)
     && (value.provenance.routerSelector === undefined || typeof value.provenance.routerSelector === "string")
     && (value.provenance.requestedModel === undefined || typeof value.provenance.requestedModel === "string")
     && (typeof value.provenance.model === "string" || value.provenance.model === null);
@@ -353,14 +353,15 @@ export default function Home() {
       const availableNotes = Math.max(0, noteBudget - (truncated ? truncationNote.length : 0));
       const input = `${prefix}${notes.slice(0, availableNotes)}${truncated ? truncationNote : ""}${format}`;
 
+      const groqConsent = window.confirm("Optional backup for this request only: allow Groq to receive the same non-confidential text if Cloudflare inference fails? Cancel keeps Cloudflare only.");
       const response = await fetch(CLOUDFLARE_GATEWAY_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project: "innovator", consent, input }),
+        body: JSON.stringify({ project: "innovator", consent, groqConsent, input }),
         signal: AbortSignal.timeout(55_000),
       });
       const payload = await response.json() as {
-        model?: unknown;
+        model?: unknown; provider?: unknown;
         error?: unknown;
         message?: unknown;
         choices?: Array<{ message?: { content?: unknown } }>;
@@ -373,9 +374,11 @@ export default function Home() {
             : typeof payload.message === "string" ? payload.message : "The free AI request failed.";
         throw new Error(providerMessage);
       }
+      const provider = payload.provider === "groq" ? "Groq" : "Cloudflare Workers AI";
+      const mode = payload.provider === "groq" ? "groq-live" : "cloudflare-free-live";
       const modelText = payload.choices?.[0]?.message?.content;
       if (typeof modelText !== "string" || !modelText.trim()) {
-        throw new Error("Cloudflare Workers AI returned an empty response. Try again later.");
+        throw new Error("The AI gateway returned an empty response. Try again later.");
       }
 
       let normalizedText = modelText.trim();
@@ -388,14 +391,14 @@ export default function Home() {
       const candidate: unknown = structured
         ? {
             ...structured,
-            mode: "cloudflare-free-live",
-            provenance: { kind: "model-assisted-draft", provider: "Cloudflare Workers AI", model: typeof payload.model === "string" ? payload.model : null },
+            mode,
+            provenance: { kind: "model-assisted-draft", provider, model: typeof payload.model === "string" ? payload.model : null },
           }
         : {
             title: "AI-assisted invention candidate",
             abstract: truncated
-              ? `Cloudflare Workers AI returned an unverified draft from the first ${availableNotes} characters of the brief.`
-              : "Cloudflare Workers AI returned an unverified candidate draft.",
+              ? `${provider} returned an unverified draft from the first ${availableNotes} characters of the brief.`
+              : provider + " returned an unverified candidate draft.",
             problem: notes.slice(0, 1000),
             solution: output,
             technicalField: nextDraft.category || "Unspecified",
@@ -408,14 +411,14 @@ export default function Home() {
               "What result would make you stop or reframe the idea?",
             ],
             publicSummary: output,
-            mode: "cloudflare-free-live",
-            provenance: { kind: "model-assisted-draft", provider: "Cloudflare Workers AI", model: typeof payload.model === "string" ? payload.model : null },
+            mode,
+            provenance: { kind: "model-assisted-draft", provider, model: typeof payload.model === "string" ? payload.model : null },
           };
       if (!isStructuredDisclosure(candidate)) throw new Error("The AI response could not be formatted as an invention candidate.");
 
       setDraft((current) => ({ ...current, disclosure: candidate }));
       setActiveStage("frame");
-      setMessage("Candidate drafted by Cloudflare Workers AI. Treat every mechanism and target as a proposal until tested.");
+      setMessage("Candidate drafted by " + provider + ". Treat every mechanism and target as a proposal until tested.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The invention draft could not be generated.");
     } finally {
@@ -495,10 +498,11 @@ export default function Home() {
     const consent = confirmAiSend("Send the first 500 characters of your search query to Cloudflare Workers AI through project-ai-gateway.minagayid.workers.dev for translation? Cancel to search the public indexes in the original language.");
     if (!consent) return { query: text, translated: false };
     try {
+      const groqConsent = window.confirm("Optional backup for this request only: allow Groq to receive the same non-confidential text if Cloudflare inference fails? Cancel keeps Cloudflare only.");
       const response = await fetch(CLOUDFLARE_GATEWAY_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project: "innovator", consent, input: `Translate the following text to English. Return only the English translation, no explanation, no quotation marks:\n\n${text.slice(0, 500)}` }),
+        body: JSON.stringify({ project: "innovator", consent, groqConsent, input: `Translate the following text to English. Return only the English translation, no explanation, no quotation marks:\n\n${text.slice(0, 500)}` }),
         signal: AbortSignal.timeout(15000),
       });
       const payload = await response.json() as { choices?: Array<{ message?: { content?: unknown } }> };
