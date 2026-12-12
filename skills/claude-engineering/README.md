@@ -91,6 +91,22 @@ evidence-first verification closes every requirement with a margin before releas
 26. [cfd-les-mesh-verification](skills/cfd-les-mesh-verification/SKILL.md) — y+, CFL, GCI mesh studies, LES resolution criteria, V&V.
 27. [engineers-estimate-checking](skills/engineers-estimate-checking/SKILL.md) — quantity re-measurement, unit-price benchmarking, contingency/escalation.
 
+### Agent execution — finishing better, faster, cheaper (batch 2)
+28. [context-budget-management](skills/context-budget-management/SKILL.md) — tool-result clipping, history trimming, notes-file offloading, summarization triggers, cached-prefix stability.
+29. [tool-use-discipline](skills/tool-use-discipline/SKILL.md) — act every turn, batch independent calls, no identical repeats, tool-error recovery, verify after writes.
+30. [early-draft-iteration](skills/early-draft-iteration/SKILL.md) — complete draft within ~15 tool calls, incremental passes, best-so-far checkpointing, assumption-and-continue.
+31. [cost-aware-model-execution](skills/cost-aware-model-execution/SKILL.md) — token accounting per phase, cached-token economics, budget guards with safety buffer, cheap-model routing.
+32. [long-run-supervision](skills/long-run-supervision/SKILL.md) — stall signatures, artifact backup off-host after each unit, preemption-proofing, intervention ladders.
+33. [artifact-packaging-verification](skills/artifact-packaging-verification/SKILL.md) — deliverable inventories, stub detection, open-and-verify, bundle limits, checksum verification.
+34. [eval-harness-engineering](skills/eval-harness-engineering/SKILL.md) — planner/worker/verifier loops, bounded repair budgets, output/claim gates, provenance disclosure.
+35. [failure-analysis-ablation](skills/failure-analysis-ablation/SKILL.md) — paired comparisons, confound disclosure, keep-best rules, honest composite reporting.
+36. [calculation-verification-workflow](skills/calculation-verification-workflow/SKILL.md) — independent recomputation, margin tables, sign/unit checks, sensitivity checks.
+37. [requirements-to-deliverables-traceability](skills/requirements-to-deliverables-traceability/SKILL.md) — requirement→output mapping, compliance matrices, gap closure.
+38. [data-file-forensics](skills/data-file-forensics/SKILL.md) — headers/sampling/schema inference on large inputs without context explosion.
+39. [submission-rubric-optimization](skills/submission-rubric-optimization/SKILL.md) — section budgets vs rubric points, figures as evidence, headline-first, word-count discipline.
+
+Total: **39 skills** (27 engineering/design + 12 agent-execution).
+
 ## Conventions used in every skill
 
 Each `SKILL.md` has YAML frontmatter (`name`, `description`) and the same anatomy:
