@@ -295,8 +295,24 @@ export default function Home() {
     script.onerror = () => {
       console.error("Assistant failed to load");
     };
-    document.body.appendChild(script);
+    // Keep provider redirects immediate even when the chat is off screen.
+    const panel = document.getElementById("assistant");
+    let observer: IntersectionObserver | undefined;
+    const start = () => {
+      observer?.disconnect();
+      if (!script.isConnected) document.body.appendChild(script);
+    };
+    if (!panel || window.location.search || window.location.hash ||
+        typeof IntersectionObserver === "undefined") {
+      start();
+    } else {
+      observer = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) start();
+      }, { rootMargin: "320px" });
+      observer.observe(panel);
+    }
     return () => {
+      observer?.disconnect();
       script.remove();
     };
   }, []);
