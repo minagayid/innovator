@@ -51,6 +51,9 @@ type Strings = {
   patents: string;
   noResults: string;
   sourceFailed: string;
+  unavailable: string;
+  cached: string;
+  retry: string;
   openSource: string;
   studioToggle: string;
   studioNote: string;
@@ -92,6 +95,7 @@ export const STRINGS: Record<Locale, Strings> = {
     patents: "Patents",
     noResults: "No records found yet. Try different words.",
     sourceFailed: "Some sources were unavailable — results below are partial.",
+    unavailable: "Index unavailable.", cached: "Cached results", retry: "Retry",
     openSource: "Open source ↗",
     studioToggle: "Studio — Add details",
     studioNote: "Frame, bridge, challenge and test — the full evidence-first studio.",
@@ -131,6 +135,7 @@ export const STRINGS: Record<Locale, Strings> = {
     patents: "البراءات",
     noResults: "لم يتم العثور على نتائج بعد. جرّب كلمات مختلفة.",
     sourceFailed: "بعض المصادر غير متاحة — النتائج أدناه جزئية.",
+    unavailable: "تعذر الوصول للفهرس.", cached: "نتائج محفوظة", retry: "إعادة المحاولة",
     openSource: "فتح المصدر ↗",
     studioToggle: "الاستوديو — إضافة تفاصيل",
     studioNote: "التأطير والربط والتحدي والاختبار — الاستوديو الكامل القائم على الأدلة.",
@@ -170,6 +175,7 @@ export const STRINGS: Record<Locale, Strings> = {
     patents: "Patentes",
     noResults: "Aún no hay resultados. Prueba con otras palabras.",
     sourceFailed: "Algunas fuentes no estaban disponibles; los resultados son parciales.",
+    unavailable: "Índice no disponible.", cached: "Resultados en caché", retry: "Reintentar",
     openSource: "Abrir fuente ↗",
     studioToggle: "Estudio — Añadir detalles",
     studioNote: "Encuadre, puente, desafío y prueba: el estudio completo basado en evidencia.",
@@ -209,6 +215,7 @@ export const STRINGS: Record<Locale, Strings> = {
     patents: "Patente",
     noResults: "Noch keine Ergebnisse. Versuche andere Wörter.",
     sourceFailed: "Einige Quellen waren nicht verfügbar — die Ergebnisse sind unvollständig.",
+    unavailable: "Index nicht verfügbar.", cached: "Zwischengespeichert", retry: "Erneut versuchen",
     openSource: "Quelle öffnen ↗",
     studioToggle: "Studio — Details hinzufügen",
     studioNote: "Rahmen, Brücke, Herausforderung und Test — das vollständige evidenzbasierte Studio.",
@@ -248,6 +255,7 @@ export const STRINGS: Record<Locale, Strings> = {
     patents: "Патенты",
     noResults: "Пока ничего не найдено. Попробуйте другие слова.",
     sourceFailed: "Некоторые источники недоступны — результаты ниже частичные.",
+    unavailable: "Индекс недоступен.", cached: "Из кеша", retry: "Повторить",
     openSource: "Открыть источник ↗",
     studioToggle: "Студия — добавить детали",
     studioNote: "Формулировка, мост, проверка и тест — полная студия, основанная на доказательствах.",
@@ -287,6 +295,7 @@ export const STRINGS: Record<Locale, Strings> = {
     patents: "专利",
     noResults: "暂未找到记录。换个词试试。",
     sourceFailed: "部分来源不可用——以下结果不完整。",
+    unavailable: "索引不可用。", cached: "缓存结果", retry: "重试",
     openSource: "打开来源 ↗",
     studioToggle: "工作室——添加详情",
     studioNote: "构思、连接、挑战与测试——完整的循证工作室。",
@@ -326,6 +335,7 @@ export const STRINGS: Record<Locale, Strings> = {
     patents: "पेटेंट",
     noResults: "अभी कोई परिणाम नहीं मिला। अलग शब्द आज़माएँ।",
     sourceFailed: "कुछ स्रोत उपलब्ध नहीं थे — नीचे दिए परिणाम आंशिक हैं।",
+    unavailable: "सूचकांक उपलब्ध नहीं है।", cached: "कैश किए गए परिणाम", retry: "फिर प्रयास करें",
     openSource: "स्रोत खोलें ↗",
     studioToggle: "स्टूडियो — विवरण जोड़ें",
     studioNote: "रूपरेखा, सेतु, चुनौती और परीक्षण — पूर्ण साक्ष्य-आधारित स्टूडियो।",

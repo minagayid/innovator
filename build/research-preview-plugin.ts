@@ -21,7 +21,7 @@ async function researchResponse(parameters: URLSearchParams): Promise<Response> 
   if (!parsed.ok) return json({ error: parsed.error }, 400);
   const [{ papers, statuses: paperStatuses }, { patents, statuses: patentStatuses }] = await Promise.all([
     searchPapers(parsed.query),
-    searchPatents(parsed.query),
+    parameters.get("scope") === "papers" ? { patents: [], statuses: [] } : searchPatents(parsed.query),
   ]);
   const sourceStatus = [...paperStatuses, ...patentStatuses];
   if (!sourceStatus.some((entry) => entry.ok)) {

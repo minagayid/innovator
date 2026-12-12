@@ -1,5 +1,6 @@
 "use client";
 
+import { exportBrief, pending, readGroup, type Group, type Paper as FrontDoorPaper, type Patent as FrontDoorPatent } from "./lib/search-continuity";
 import Link from "next/link";
 import { CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { LOCALES, detectQueryLanguage, isLocale, speechLangFor, stringsFor, type Locale } from "./lib/i18n";
@@ -21,9 +22,6 @@ type PlanItem = { stage: string; action: string; output: string };
 type ManufacturingHandoff = { mode: string; boundary: string; requirements: Array<{ item: string; provenance: string; acceptance: string }>; componentRecords: Array<{ component: string; provenance: string; supplier: string; incomingInspection: string }>; gates: Array<{ gate: string; holdPoint: string; reversalCriteria: string }>; exclusions: string[]; unresolved: string[] };
 type RoleResponse = { role?: RoleName; mode?: string; provenance?: { provider?: string | null; model?: string | null; evidence?: string }; candidate?: RoleCandidate; committee?: CommitteeItem[]; plan?: PlanItem[]; result?: unknown };
 type StageId = "frame" | "bridge" | "challenge" | "test";
-
-type FrontDoorPaper = { id: string; title: string; authors: string[]; year: number | null; venue: string; url: string; source: string; doi?: string | null; abstract?: string };
-type FrontDoorPatent = { id: string; publication_number: string; title: string; abstract: string; inventors: string[]; assignee: string | null; url: string; linkouts: { googlePatents: string; patentscope: string; espacenet: string }; source: string };
 
 // Browser-native Web Speech API (free, client-side, no audio upload).
 // Minimal structural types — the API is not in this project's TS lib.
@@ -164,11 +162,17 @@ export default function Home() {
   const [frontDoorError, setFrontDoorError] = useState("");
   const [selectedSources, setSelectedSources] = useState<Array<FrontDoorPaper | FrontDoorPatent>>([]);
   const [studioSources, setStudioSources] = useState<Array<FrontDoorPaper | FrontDoorPatent>>([]);
-  const [frontDoorPapers, setFrontDoorPapers] = useState<FrontDoorPaper[]>([]);
-  const [frontDoorPatents, setFrontDoorPatents] = useState<FrontDoorPatent[]>([]);
+  const [papers, setPapers] = useState(pending<"papers">());
+  const [patents, setPatents] = useState(pending<"patents">());
+  const frontDoorPapers = papers.rows;
+  const frontDoorPatents = patents.rows;
+  const activeSearch = useRef<AbortController | null>(null);
+  const [submittedQuery, setSubmittedQuery] = useState("");
+  const [indexQuery, setIndexQuery] = useState("");
+  useEffect(() => () => activeSearch.current?.abort(), []);
   const [frontDoorTab, setFrontDoorTab] = useState<"papers" | "patents">("papers");
   const [frontDoorSearched, setFrontDoorSearched] = useState(false);
-  const [frontDoorPartial, setFrontDoorPartial] = useState(false);
+  const currentGroup = frontDoorTab === "papers" ? papers : patents;
   const [frontDoorTranslated, setFrontDoorTranslated] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [chats, setChats] = useState<ChatEntry[]>([]);
@@ -181,8 +185,8 @@ export default function Home() {
       ? `\n\nSOURCED RESEARCH RECORDS TO CONSIDER (navigation only):\n${researchResults.map((item) => `- ${item.title} (${item.source}, ${item.year || "year unlisted"})`).join("\n")}`
       : "";
     const candidateNote = draft.disclosure ? `\n\nCURRENT CANDIDATE:\n${draft.disclosure.title}\n${draft.disclosure.solution}` : "";
-    return buildBrief(draft) + candidateNote + sourceNote;
-  }, [draft, researchResults]);
+    return exportBrief(buildBrief(draft) + candidateNote + sourceNote, studioSources);
+  }, [draft, researchResults, studioSources]);
 
   useEffect(() => {
     fetch("/api/session")
@@ -567,11 +571,13 @@ export default function Home() {
   function newChat() {
     setFrontDoorText("");
     setSelectedSources([]);
-    setFrontDoorPapers([]);
-    setFrontDoorPatents([]);
+    activeSearch.current?.abort();
+    setFrontDoorLoading(false);
+    setPapers(pending<"papers">());
+    setPatents(pending<"patents">());
     setFrontDoorSearched(false);
     setFrontDoorError("");
-    setFrontDoorPartial(false);
+
     setFrontDoorTranslated(false);
     setShowStudio(false);
     document.getElementById("front-door-input")?.focus();
@@ -588,36 +594,41 @@ export default function Home() {
       setFrontDoorError(t.enterIdea);
       return;
     }
+    activeSearch.current?.abort();
+    const controller = new AbortController();
+    activeSearch.current = controller;
     setSelectedSources([]);
     setFrontDoorText(trimmed);
+    setSubmittedQuery(trimmed);
     setFrontDoorError("");
     setFrontDoorLoading(true);
     setFrontDoorSearched(false);
-    try {
-      const { query, translated } = await translateQueryForSearch(trimmed);
-      const response = await fetch(`/api/research?q=${encodeURIComponent(query)}`);
-      const payload = await response.json() as {
-        papers?: FrontDoorPaper[];
-        patents?: FrontDoorPatent[];
-        sourceStatus?: Array<{ ok: boolean; error?: string }>;
-        error?: string;
-      };
-      if (!response.ok) throw new Error(payload.error || "Search failed.");
-      setFrontDoorPapers(payload.papers || []);
-      setFrontDoorPatents(payload.patents || []);
-      setFrontDoorPartial(Boolean(payload.sourceStatus?.some(
-        (source) => !source.ok && !source.error?.startsWith("not_configured"),
-      )));
-      setFrontDoorTranslated(translated);
-      setFrontDoorSearched(true);
-      setFrontDoorTab("papers");
-      recordChat(trimmed);
-    } catch (cause) {
-      setFrontDoorPapers([]);
-      setFrontDoorPatents([]);
-      setFrontDoorError(cause instanceof Error ? cause.message : "Search failed. Try again.");
-    } finally {
-      setFrontDoorLoading(false);
+    setFrontDoorTranslated(false);
+    const { query, translated } = await translateQueryForSearch(trimmed);
+    if (controller.signal.aborted) return;
+    setFrontDoorLoading(false);
+    setIndexQuery(query.slice(0, 180));
+    setFrontDoorTranslated(translated);
+    setFrontDoorSearched(true);
+    setFrontDoorTab("papers");
+    recordChat(trimmed);
+    void loadGroup("papers", query.slice(0, 180), controller.signal, false);
+    void loadGroup("patents", query.slice(0, 180), controller.signal, false);
+  }
+
+  async function loadGroup(group: Group, query: string, signal: AbortSignal, retry: boolean) {
+    if (signal.aborted) return;
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(25000)]);
+    if (group === "papers") {
+      const previous = retry ? papers.rows : [];
+      setPapers(pending<"papers">(previous));
+      const next = await readGroup("papers", query, deadline, previous);
+      if (!signal.aborted) setPapers(next);
+    } else {
+      const previous = retry ? patents.rows : [];
+      setPatents(pending<"patents">(previous));
+      const next = await readGroup("patents", query, deadline, previous);
+      if (!signal.aborted) setPatents(next);
     }
   }
 
@@ -631,9 +642,11 @@ export default function Home() {
 
   function useInStudio() {
     setStudioSources(selectedSources);
-    const text = frontDoorText.trim();
+    const text = submittedQuery;
     if (text) {
-      setDraft((current) => ({ ...current, problem: text }));
+      setDraft((current) => ({ ...current, problem: text, disclosure: null }));
+      setRoleResults({});
+      setResearchResults([]);
       setResearchQuery(text);
     }
     setShowStudio(true);
@@ -693,9 +706,7 @@ export default function Home() {
 
   function downloadBrief() {
     const contents = draft.disclosure ? `${draft.disclosure.title}\n\n${buildBrief(draft)}\n\nPROPOSED SOLUTION:\n${draft.disclosure.solution}\n\nOPEN QUESTIONS:\n${draft.disclosure.missingQuestions.map((item) => `- ${item}`).join("\n")}` : buildBrief(draft);
-    const references = studioSources.map((record) =>
-      [record.source, "publication_number" in record ? record.publication_number : record.id, "doi" in record ? record.doi : null, record.title, record.url].filter(Boolean).join(" · "));
-    const exportText = references.length ? contents + "\n\nSELECTED SOURCES:\n" + references.join("\n") : contents;
+    const exportText = exportBrief(contents, studioSources);
     const blob = new Blob([exportText], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -761,23 +772,34 @@ export default function Home() {
         {frontDoorVoiceNote && <p className={styles.voiceNote} role="status">{frontDoorVoiceNote}</p>}
         {frontDoorError && <p className={styles.error} role="alert">{frontDoorError}</p>}
         {frontDoorSearched && !frontDoorLoading && <div className={styles.frontDoorResults}>
-          <p className={styles.resultMeta}><b>{t.resultsFor} “{frontDoorText.trim().slice(0, 80)}”</b></p>
-          {frontDoorPartial && <p className={styles.notice}>{t.sourceFailed}</p>}
+          <p className={styles.resultMeta}><b>{t.resultsFor} “{submittedQuery.slice(0, 80)}”</b></p>
+          {indexQuery !== submittedQuery && <p className={styles.fieldHint}>{t.resultsFor} <bdi>{indexQuery}</bdi></p>}
           <div className={styles.resultsTabs} role="tablist" aria-label="Results">
-            <button type="button" role="tab" aria-selected={frontDoorTab === "papers"} className={frontDoorTab === "papers" ? `${styles.tabButton} ${styles.tabActive}` : styles.tabButton} onClick={() => setFrontDoorTab("papers")}>{t.papers} ({frontDoorPapers.length})</button>
-            <button type="button" role="tab" aria-selected={frontDoorTab === "patents"} className={frontDoorTab === "patents" ? `${styles.tabButton} ${styles.tabActive}` : styles.tabButton} onClick={() => setFrontDoorTab("patents")}>{t.patents} ({frontDoorPatents.length})</button>
+            <button type="button" role="tab" aria-selected={frontDoorTab === "papers"} className={frontDoorTab === "papers" ? `${styles.tabButton} ${styles.tabActive}` : styles.tabButton} onClick={() => setFrontDoorTab("papers")}>{t.papers} ({papers.phase === "loading" ? "…" : frontDoorPapers.length})</button>
+            <button type="button" role="tab" aria-selected={frontDoorTab === "patents"} className={frontDoorTab === "patents" ? `${styles.tabButton} ${styles.tabActive}` : styles.tabButton} onClick={() => setFrontDoorTab("patents")}>{t.patents} ({patents.phase === "loading" ? "…" : frontDoorPatents.length})</button>
+          </div>
+          <div role="status">
+            {currentGroup.phase === "loading" && <p>{t.searching}</p>}
+            {(currentGroup.phase === "unavailable" || currentGroup.phase === "partial") && <div className={styles.notice}>
+              {currentGroup.phase === "unavailable" ? t.unavailable : t.sourceFailed} {currentGroup.failed.join(", ")}
+              {currentGroup.limited.length > 0 && <p>HTTP 429 · {currentGroup.limited.join(", ")}</p>}
+              {currentGroup.cached.length > 0 && <p>{t.cached} · {currentGroup.cached.join(", ")}</p>}
+              <button className={styles.secondary} type="button" onClick={() => {
+                if (activeSearch.current) void loadGroup(frontDoorTab, indexQuery, activeSearch.current.signal, true);
+              }}>{t.retry} · {t[frontDoorTab]}</button>
+            </div>}
           </div>
           {frontDoorTab === "papers" && (frontDoorPapers.length === 0
-            ? <div className={styles.resultEmpty}>{t.noResults}</div>
+            ? currentGroup.phase === "ready" && <div className={styles.resultEmpty}>{t.noResults}</div>
             : <div className={styles.results}>{frontDoorPapers.map((item) => <article className={styles.result} key={`${item.source}-${item.id}`}>
                 <div><div className={styles.resultMeta}><b>{item.source}</b><span>· {item.year || "year unlisted"}</span><span>· Sourced record</span></div><h3>{item.title}</h3><p>{item.venue} · {item.authors.join(", ") || "authors unlisted"}</p>{item.abstract && <p>{item.abstract.slice(0, 280)}{item.abstract.length > 280 ? "…" : ""}</p>}</div>
                 <div>{sourceCheckbox(item)} <a href={item.url} target="_blank" rel="noopener noreferrer">{t.openSource}</a></div>
               </article>)}</div>)}
           {frontDoorTab === "patents" && (frontDoorPatents.length === 0
-            ? <div className={styles.resultEmpty}>{t.noResults}</div>
+            ? currentGroup.phase === "ready" && <div className={styles.resultEmpty}>{t.noResults}</div>
             : <div className={styles.results}>{frontDoorPatents.map((item) => <article className={styles.result} key={item.publication_number}>
                 <div><div className={styles.resultMeta}><b>{item.source}</b><span>· {item.publication_number}</span><span>· Sourced record</span></div><h3>{item.title}</h3><p>{item.assignee || "assignee unlisted"} · {item.inventors.join(", ") || "inventors unlisted"}</p>{item.abstract && <p>{item.abstract.slice(0, 280)}{item.abstract.length > 280 ? "…" : ""}</p>}
-                {sourceCheckbox(item)}<p className={styles.patentLinks}><a href={item.url} target="_blank" rel="noopener noreferrer">Google Patents ↗</a>{" · "}<a href={item.linkouts.patentscope} target="_blank" rel="noopener noreferrer">PATENTSCOPE ↗</a>{" · "}<a href={item.linkouts.espacenet} target="_blank" rel="noopener noreferrer">Espacenet ↗</a></p></div>
+                {sourceCheckbox(item)}<p className={styles.patentLinks}><a href={item.url} target="_blank" rel="noopener noreferrer">{item.source} ↗</a>{" · "}<a href={item.linkouts.patentscope} target="_blank" rel="noopener noreferrer">PATENTSCOPE ↗</a>{" · "}<a href={item.linkouts.espacenet} target="_blank" rel="noopener noreferrer">Espacenet ↗</a></p></div>
               </article>)}</div>)}
           {frontDoorTranslated && <p className={styles.fieldHint}>{t.translatedFrom}</p>}
           <div className={styles.formActions}><button className={styles.secondary} type="button" onClick={useInStudio}>Open in studio →</button></div>
