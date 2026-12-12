@@ -103,6 +103,48 @@ export class DailyBudget {
   }
 }
 
+function backupReady(env) {
+  return env.GROQ_FREE_FALLBACK === "true" && Boolean(env.GROQ_API_KEY?.trim() && env.GROQ_MODEL?.trim());
+}
+
+async function infer(env, options, consent) {
+  let timer;
+  try {
+    const result = await Promise.race([
+      env.AI.run(MODEL, options),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("timeout")), 12000);
+      }),
+    ]);
+    const choice = result?.choices?.[0];
+    const content = choice?.message?.content ?? result?.response;
+    if (choice?.finish_reason === "content_filter" || choice?.message?.refusal) return null;
+    if (typeof content === "string" && content.trim()) return { result, provider: "cloudflare", model: MODEL };
+  } catch (error) {
+    const status = Number(error?.status ?? error?.statusCode);
+    if (status >= 400 && status < 500 && status !== 408) throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+  if (consent !== true || !backupReady(env)) return null;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 9000);
+  try {
+    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST", redirect: "error", signal: controller.signal,
+      headers: { Authorization: "Bearer " + env.GROQ_API_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: env.GROQ_MODEL, messages: options.messages,
+        temperature: options.temperature, max_completion_tokens: options.max_tokens,
+      }),
+    });
+    if (!response.ok) return null;
+    return { result: await response.json(), provider: "groq", model: env.GROQ_MODEL };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get("Origin");
@@ -116,7 +158,7 @@ export default {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: headers(origin) });
     if (request.method === "GET" && url.pathname === "/health") {
-      return json({ status: "ok", provider: "Cloudflare Workers AI", model: MODEL, quotaReady: Boolean(env.DAILY_BUDGET), privacyKeyReady: typeof env.IP_HASH_SALT === "string" && env.IP_HASH_SALT.length >= 32, limits: { totalDaily: DAILY_LIMIT, perProjectDaily: DAILY_PROJECT_LIMIT, perIpPerMinute: PER_IP_MINUTE_LIMIT } }, 200, origin);
+      return json({ status: "ok", provider: "Cloudflare Workers AI", model: MODEL, fallbackConfigured: backupReady(env), primaryConfigured: Boolean(env.AI?.run), quotaReady: Boolean(env.DAILY_BUDGET), privacyKeyReady: typeof env.IP_HASH_SALT === "string" && env.IP_HASH_SALT.length >= 32, limits: { totalDaily: DAILY_LIMIT, perProjectDaily: DAILY_PROJECT_LIMIT, perIpPerMinute: PER_IP_MINUTE_LIMIT } }, 200, origin);
     }
     if (request.method === "GET" && url.pathname === "/v1/models") {
       return json({ object: "list", data: [{ id: MODEL, object: "model", owned_by: "cloudflare" }] }, 200, origin);
@@ -145,7 +187,7 @@ export default {
     const input = body.input.trim();
     if (input.length > MAX_INPUT_CHARS) return json({ error: "input_too_long", max_chars: MAX_INPUT_CHARS }, 413, origin);
 
-    const budget = env.DAILY_BUDGET.get(env.DAILY_BUDGET.idFromName("account-daily-budget"));
+
     let ipHash;
     try {
       ipHash = await hashIp(request.headers.get("CF-Connecting-IP") || "unknown", env.IP_HASH_SALT);
@@ -154,6 +196,7 @@ export default {
     }
     let quotaResponse;
     try {
+      const budget = env.DAILY_BUDGET.get(env.DAILY_BUDGET.idFromName("account-daily-budget"));
       quotaResponse = await budget.fetch("https://budget.internal/consume", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -169,14 +212,16 @@ export default {
     }
 
     try {
-      const result = await env.AI.run(MODEL, {
+      const completion = await infer(env, {
         messages: [
           { role: "system", content: PROJECTS[body.project] },
           { role: "user", content: input },
         ],
         max_tokens: MAX_OUTPUT_TOKENS,
         temperature: 0.2,
-      });
+      }, body.groqConsent);
+      if (!completion) return json({ error: "inference_unavailable" }, 502, origin);
+      const { result, model, provider } = completion;
       const choice = result?.choices?.[0];
       const text = typeof choice?.message?.content === "string" ? choice.message.content : result?.response;
       if (typeof text !== "string" || !text.trim()) return json({ error: "model_empty_response" }, 502, origin);
@@ -184,12 +229,12 @@ export default {
         id: result?.id || "chatcmpl-" + crypto.randomUUID(),
         object: "chat.completion",
         created: result?.created || Math.floor(Date.now() / 1000),
-        model: MODEL,
+        model, provider,
         choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: choice?.finish_reason || "stop" }],
         usage: result?.usage || null,
       }, 200, origin);
     } catch {
-      return json({ error: "inference_unavailable", message: "Cloudflare Workers AI did not complete this request." }, 502, origin);
+      return json({ error: "inference_unavailable", message: "AI unavailable. Use the local tools." }, 502, origin);
     }
   },
 };
