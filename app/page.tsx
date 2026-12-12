@@ -1,4 +1,5 @@
 "use client";
+import { LoadReport } from "./components/LoadReport";
 
 import { exportBrief, pending, readGroup, type Group, type Paper as FrontDoorPaper, type Patent as FrontDoorPatent } from "./lib/search-continuity";
 import Link from "next/link";
@@ -309,7 +310,7 @@ export default function Home() {
       }
       if (!script.isConnected) document.body.appendChild(script);
     };
-    if (!panel || window.location.search || window.location.hash ||
+    if (!panel || (window.location.search && window.location.search !== "?check=mobile") || window.location.hash ||
         typeof IntersectionObserver === "undefined") {
       start();
     } else {
@@ -782,6 +783,7 @@ export default function Home() {
 
     <div className={styles.content}>
     <main className={styles.main}>
+      <LoadReport />
       <section className={frontDoorSearched || showStudio ? styles.frontDoor : `${styles.frontDoor} ${styles.frontDoorCenter}`} aria-labelledby="front-door-title">
         <h1 id="front-door-title" className={styles.greeting}>{t.greeting}</h1>
         <form className={styles.composer} onSubmit={searchFrontDoor}>
