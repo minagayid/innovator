@@ -293,13 +293,20 @@ export default function Home() {
     script.type = "module";
     script.src = "/site.js";
     script.onerror = () => {
-      console.error("Assistant failed to load");
+      const status = document.getElementById("assistant-status");
+      if (status) status.textContent = "Assistant unavailable. Research search is still available.";
     };
     // Keep provider redirects immediate even when the chat is off screen.
-    const panel = document.getElementById("assistant");
+    const panel = document.getElementById("agent-app");
     let observer: IntersectionObserver | undefined;
     const start = () => {
       observer?.disconnect();
+      if (!document.querySelector('link[href="/assistant.css"]')) {
+        const sheet = document.createElement("link");
+        sheet.rel = "stylesheet";
+        sheet.href = "/assistant.css";
+        document.head.appendChild(sheet);
+      }
       if (!script.isConnected) document.body.appendChild(script);
     };
     if (!panel || window.location.search || window.location.hash ||
@@ -308,7 +315,7 @@ export default function Home() {
     } else {
       observer = new IntersectionObserver((entries) => {
         if (entries.some((entry) => entry.isIntersecting)) start();
-      }, { rootMargin: "320px" });
+      });
       observer.observe(panel);
     }
     return () => {
@@ -755,7 +762,7 @@ export default function Home() {
   return <div className={styles.shell}>
     <div className={styles.topbar}>
       <button type="button" className={styles.menuButton} onClick={() => setSidebarOpen(true)} aria-label="Open menu">☰</button>
-      <Link href="/" aria-label="Innovator home"><Logo size={28} /></Link>
+      <Link prefetch={false} href="/" aria-label="Innovator home"><Logo size={28} /></Link>
       <span className={styles.topbarSpacer} />
     </div>
     <AppSidebar
@@ -974,7 +981,6 @@ export default function Home() {
       </>)}
     </main>
 
-    <link rel="stylesheet" href="/assistant.css" />
     <section id="assistant" className="assistant" aria-labelledby="assistant-heading">
       <h2 id="assistant-heading">Ask Innovator</h2>
       <p>Ask about a problem or idea: I search open research and patent prior art and show you the sourced evidence.</p>

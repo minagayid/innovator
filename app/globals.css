@@ -125,3 +125,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
   html { scroll-behavior: auto; }
 }
+
+/* Reserve the assistant spacing before loading the optional chat UI. */
+.assistant { margin-top: 48px; }
