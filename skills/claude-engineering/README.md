@@ -24,6 +24,9 @@ when. Two skills run at *every* stage, not just their own:
 - **evidence-first-verification** — every requirement becomes a compliance-matrix row
   (requirement, criterion, evidence, margin, verdict). A claim without evidence and
   a stated margin is UNVERIFIED, never PASS.
+- **agent-anti-loop-execution** — every turn executes a tool or writes a file;
+  a complete draft exists within the first ~15 tool calls, context is capped,
+  and no-tool/repeat streaks trigger correction before budget burns.
 
 Typical composition by design aspect:
 
@@ -54,38 +57,39 @@ evidence-first verification closes every requirement with a margin before releas
 2. [evidence-first-verification](skills/evidence-first-verification/SKILL.md) — compliance matrices with margins, verdict vocabulary, sampling and discrepancy checks.
 3. [units-calculation-auditing](skills/units-calculation-auditing/SKILL.md) — dimensional analysis, conversion traps, magnitude benchmarks, calculation audits.
 4. [eor-review-corrections](skills/eor-review-corrections/SKILL.md) — engineer-of-record review cycles, comment disposition, resubmittal closure.
+5. [agent-anti-loop-execution](skills/agent-anti-loop-execution/SKILL.md) — context discipline, draft-early rule, programmatic loop detection (no-tool/repeat streaks), correct→escalate→stop ladder with best-so-far disclosure.
 
 ### Structural & geotechnical
-5. [structural-load-paths](skills/structural-load-paths/SKILL.md) — gravity/lateral load paths, frame checks, drift, stability, concept sizing.
-6. [diaphragm-shear](skills/diaphragm-shear/SKILL.md) — wind/seismic diaphragm shear, chords, collectors, torsion, deflection.
-7. [footing-settlement-bearing](skills/footing-settlement-bearing/SKILL.md) — bearing capacity, contact pressure, immediate + consolidation settlement.
-8. [foundation-strategy](skills/foundation-strategy/SKILL.md) — pads vs raft vs ground improvement vs piles; screening, cost/carbon, fallback triggers.
-9. [shoring-excavation-support](skills/shoring-excavation-support/SKILL.md) — earth/water pressure, embedment, basal heave, struts/anchors, monitoring.
-10. [fill-compaction-earthworks](skills/fill-compaction-earthworks/SKILL.md) — Proctor, moisture windows, field density, acceptance statistics.
+6. [structural-load-paths](skills/structural-load-paths/SKILL.md) — gravity/lateral load paths, frame checks, drift, stability, concept sizing.
+7. [diaphragm-shear](skills/diaphragm-shear/SKILL.md) — wind/seismic diaphragm shear, chords, collectors, torsion, deflection.
+8. [footing-settlement-bearing](skills/footing-settlement-bearing/SKILL.md) — bearing capacity, contact pressure, immediate + consolidation settlement.
+9. [foundation-strategy](skills/foundation-strategy/SKILL.md) — pads vs raft vs ground improvement vs piles; screening, cost/carbon, fallback triggers.
+10. [shoring-excavation-support](skills/shoring-excavation-support/SKILL.md) — earth/water pressure, embedment, basal heave, struts/anchors, monitoring.
+11. [fill-compaction-earthworks](skills/fill-compaction-earthworks/SKILL.md) — Proctor, moisture windows, field density, acceptance statistics.
 
 ### Site, civil & hydraulics
-11. [spillway-hydraulics](skills/spillway-hydraulics/SKILL.md) — crest rating, chute cavitation, stilling basins, freeboard.
-12. [site-sheet-revision-control](skills/site-sheet-revision-control/SKILL.md) — landscape/site drawing revisions, schedule reconciliation, levels checks.
-13. [utility-capacity-responses](skills/utility-capacity-responses/SKILL.md) — pre-application capacity / will-serve responses, headroom, upgrade allocation.
+12. [spillway-hydraulics](skills/spillway-hydraulics/SKILL.md) — crest rating, chute cavitation, stilling basins, freeboard.
+13. [site-sheet-revision-control](skills/site-sheet-revision-control/SKILL.md) — landscape/site drawing revisions, schedule reconciliation, levels checks.
+14. [utility-capacity-responses](skills/utility-capacity-responses/SKILL.md) — pre-application capacity / will-serve responses, headroom, upgrade allocation.
 
 ### Electrical & energy
-14. [lv-cable-sizing](skills/lv-cable-sizing/SKILL.md) — ampacity derating, voltage drop, fault withstand, disconnection.
-15. [mv-distribution-conveyance](skills/mv-distribution-conveyance/SKILL.md) — MV topology, transformers, load flow, fault levels, protection grading.
-16. [electrical-specifications-div26](skills/electrical-specifications-div26/SKILL.md) — Division 26 style specification writing/review, ratings cross-checks.
-17. [energization-backfeed-safety](skills/energization-backfeed-safety/SKILL.md) — permission-to-operate, anti-islanding/backfeed safety memos.
-18. [solar-pv-witness-testing](skills/solar-pv-witness-testing/SKILL.md) — PV commissioning witness tests, IV-curve/STC correction, PR with uncertainty.
+15. [lv-cable-sizing](skills/lv-cable-sizing/SKILL.md) — ampacity derating, voltage drop, fault withstand, disconnection.
+16. [mv-distribution-conveyance](skills/mv-distribution-conveyance/SKILL.md) — MV topology, transformers, load flow, fault levels, protection grading.
+17. [electrical-specifications-div26](skills/electrical-specifications-div26/SKILL.md) — Division 26 style specification writing/review, ratings cross-checks.
+18. [energization-backfeed-safety](skills/energization-backfeed-safety/SKILL.md) — permission-to-operate, anti-islanding/backfeed safety memos.
+19. [solar-pv-witness-testing](skills/solar-pv-witness-testing/SKILL.md) — PV commissioning witness tests, IV-curve/STC correction, PR with uncertainty.
 
 ### Mechanical, thermal & facilities
-19. [mep-routing-coordination](skills/mep-routing-coordination/SKILL.md) — void/riser budgets, falls, pressure drops, clash resolution, access.
-20. [cooling-water-flushing](skills/cooling-water-flushing/SKILL.md) — flush velocities, turnovers, chemical cleaning, water-quality acceptance.
-21. [heat-rejection-lifecycle-cost](skills/heat-rejection-lifecycle-cost/SKILL.md) — tower/dry/adiabatic selection, binned energy, water use, LCC/payback.
-22. [data-center-site-capacity](skills/data-center-site-capacity/SKILL.md) — power/cooling chains, firm capacity, PUE/WUE, autonomy, SPOF.
-23. [equipment-takeoff-schedules](skills/equipment-takeoff-schedules/SKILL.md) — tag-based takeoff, schedule fields, reconciliation, density checks.
+20. [mep-routing-coordination](skills/mep-routing-coordination/SKILL.md) — void/riser budgets, falls, pressure drops, clash resolution, access.
+21. [cooling-water-flushing](skills/cooling-water-flushing/SKILL.md) — flush velocities, turnovers, chemical cleaning, water-quality acceptance.
+22. [heat-rejection-lifecycle-cost](skills/heat-rejection-lifecycle-cost/SKILL.md) — tower/dry/adiabatic selection, binned energy, water use, LCC/payback.
+23. [data-center-site-capacity](skills/data-center-site-capacity/SKILL.md) — power/cooling chains, firm capacity, PUE/WUE, autonomy, SPOF.
+24. [equipment-takeoff-schedules](skills/equipment-takeoff-schedules/SKILL.md) — tag-based takeoff, schedule fields, reconciliation, density checks.
 
 ### Fire, simulation & cost
-24. [fire-test-validation](skills/fire-test-validation/SKILL.md) — design fires, HRR measurement, grid convergence, ASET/RSET margins.
-25. [cfd-les-mesh-verification](skills/cfd-les-mesh-verification/SKILL.md) — y+, CFL, GCI mesh studies, LES resolution criteria, V&V.
-26. [engineers-estimate-checking](skills/engineers-estimate-checking/SKILL.md) — quantity re-measurement, unit-price benchmarking, contingency/escalation.
+25. [fire-test-validation](skills/fire-test-validation/SKILL.md) — design fires, HRR measurement, grid convergence, ASET/RSET margins.
+26. [cfd-les-mesh-verification](skills/cfd-les-mesh-verification/SKILL.md) — y+, CFL, GCI mesh studies, LES resolution criteria, V&V.
+27. [engineers-estimate-checking](skills/engineers-estimate-checking/SKILL.md) — quantity re-measurement, unit-price benchmarking, contingency/escalation.
 
 ## Conventions used in every skill
 
