@@ -60,3 +60,18 @@ test("scope=papers does not start a duplicate patents request",async t=>{
   assert.ok(urls.length);
   assert.equal(urls.some(url=>url.includes("patents.google")||url.includes("epo.org")),false);
 });
+
+test("a partial retry retains only missing records from newly unavailable sources", async t => {
+  const fresh = {...paper, source:"OpenAlex", id:"new", url:"https://example.org/new"};
+  const old = {...fresh, id:"old", url:"https://example.org/old"};
+  const send = t.mock.method(globalThis, "fetch", async () => Response.json({
+    papers:[fresh], sourceStatus:[{source:"Crossref",ok:false,status:429},{source:"OpenAlex",ok:true}]
+  }));
+  const result = await readGroup("papers","shade",signal,[paper,old]);
+  assert.equal(result.phase,"partial");
+  assert.deepEqual(result.rows,[fresh,paper]);
+  assert.deepEqual(result.cached,["Crossref"]);
+  assert.deepEqual(result.limited,["Crossref"]);
+  send.mock.mockImplementation(async () => Response.json({papers:[fresh]}));
+  assert.deepEqual((await readGroup("papers","shade",signal,result.rows)).rows,[fresh]);
+});

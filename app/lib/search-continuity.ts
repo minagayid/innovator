@@ -56,6 +56,17 @@ export async function readGroup<G extends Group>(group: G, query: string, signal
     const rows = items.filter((item): item is RecordFor[G] => valid(item, group));
     const partial = rows.length !== items.length || !!(state.failed.length || state.limited.length || state.cached.length);
     if (partial && !rows.length) throw Error();
+    // Only retries pass previous rows, scoped to this query. New records win.
+    if (partial && previous.length) {
+      const unavailable = new Set([...state.failed, ...state.limited]);
+      for (const prior of previous) {
+        if (!unavailable.has(prior.source)) continue;
+        if (rows.some(row => row.url === prior.url ||
+          (row.source === prior.source && row.id === prior.id))) continue;
+        rows.push(prior);
+        if (!state.cached.includes(prior.source)) state.cached.push(prior.source);
+      }
+    }
     return { ...state, rows, phase: partial ? "partial" : "ready" };
   } catch {
     return { ...state, phase: "unavailable" };
