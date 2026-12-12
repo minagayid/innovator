@@ -12,7 +12,7 @@ export type DisclosureInputResult =
 
 export type DisclosureProvenance = {
   kind: "model-assisted-draft" | "deterministic-fallback";
-  provider: "OpenAI" | "Gemini" | "Hugging Face" | "FreeLLMAPI" | "Kilo Gateway" | "Cloudflare Workers AI" | null;
+  provider: "OpenAI" | "Gemini" | "Hugging Face" | "FreeLLMAPI" | "Kilo Gateway" | "Cloudflare Workers AI" | "Groq" | null;
   routerSelector?: string;
   requestedModel?: string;
   model: string | null;
@@ -29,7 +29,7 @@ export type StructuredDisclosure = {
   keywords: string[];
   missingQuestions: string[];
   publicSummary: string;
-  mode: "live" | "gemini-live" | "huggingface-live" | "freellmapi-live" | "kilo-free-live" | "cloudflare-free-live" | "demo-fallback";
+  mode: "live" | "gemini-live" | "huggingface-live" | "freellmapi-live" | "kilo-free-live" | "cloudflare-free-live" | "groq-live" | "demo-fallback";
   provenance: DisclosureProvenance;
 };
 
