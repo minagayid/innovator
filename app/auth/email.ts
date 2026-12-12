@@ -107,6 +107,8 @@ export async function verifyPassword(password: string, stored: string | null | u
   } catch {
     return false;
   }
+  // Require the same canonical encoding produced by hashPassword.
+  if (toBase64Url(salt) !== parts[2] || toBase64Url(expected) !== parts[3]) return false;
   if (salt.length < 16 || expected.length !== PBKDF2_KEY_LENGTH_BYTES) return false;
   const actual = await pbkdf2(password, salt, iterations);
   return timingSafeEqual(actual, expected);
