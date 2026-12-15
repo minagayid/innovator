@@ -8,6 +8,25 @@ export function fallbackRole(role: RoleName, brief: string) { const compact = br
 
 export async function runRoleProvider(role: RoleName, brief: string): Promise<Record<string, unknown> | null> {
   const prompt = `You are the ${ROLE_DESCRIPTIONS[role]} Return JSON only. Keep every claim explicitly sourced, computed, inferred, proposed, or unresolved. Never claim novelty, patentability, safety, feasibility, or validation. Brief: ${brief.slice(0, 5000)}`;
+  const adapterEndpoint = process.env.PATENT_ADAPTER_ENDPOINT;
+  if (adapterEndpoint && /^https:\/\//.test(adapterEndpoint)) {
+    try {
+      const response = await fetch(adapterEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(process.env.PATENT_ADAPTER_TOKEN ? { Authorization: `Bearer ${process.env.PATENT_ADAPTER_TOKEN}` } : {}) },
+        body: JSON.stringify({ model: "innovator-patent-adapter", max_new_tokens: 700, messages: [{ role: "system", content: prompt }, { role: "user", content: brief.slice(0, 4000) }] }),
+        signal: AbortSignal.timeout(90000),
+      });
+      if (response.ok) {
+        const payload = await response.json() as { choices?: Array<{ message?: { content?: unknown } }>; innovator?: { serving?: unknown } };
+        const content = payload.choices?.[0]?.message?.content;
+        if (typeof content === "string" && content.trim()) {
+          const serving = typeof payload.innovator?.serving === "string" ? payload.innovator.serving : "innovator-patent-adapter";
+          return { role, mode: "live", provenance: { provider: "Innovator patent adapter", model: serving, evidence: "proposed" }, result: JSON.parse(content) };
+        }
+      }
+    } catch { /* fall through to another configured provider or deterministic output */ }
+  }
   if (freeLlmSelected()) {
     const result = await freeLlmChat([{ role: "system", content: prompt }, { role: "user", content: brief.slice(0, 6000) }], 1400);
     if (!result) return null;

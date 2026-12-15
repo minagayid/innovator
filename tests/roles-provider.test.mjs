@@ -58,3 +58,41 @@ test("Hugging Face role provider preserves configured provider routing suffix", 
   }
 });
 
+
+test("Patent adapter endpoint provider returns proposed provenance and the serving label", async () => {
+  const previousEndpoint = process.env.PATENT_ADAPTER_ENDPOINT;
+  const previousFetch = globalThis.fetch;
+  process.env.PATENT_ADAPTER_ENDPOINT = "https://example.test/v1/chat/completions";
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify({
+        choices: [{ message: { content: JSON.stringify({ finding: "adapter" }) } }],
+        innovator: { serving: "base + minagayid/Innovator-Patent-Domain-Adapter" },
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  try {
+    const result = await runRoleProvider("review", "A bounded test brief.");
+    assert.equal(result?.provenance?.provider, "Innovator patent adapter");
+    assert.equal(result?.provenance?.model, "base + minagayid/Innovator-Patent-Domain-Adapter");
+    assert.equal(result?.provenance?.evidence, "proposed");
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousEndpoint === undefined) delete process.env.PATENT_ADAPTER_ENDPOINT; else process.env.PATENT_ADAPTER_ENDPOINT = previousEndpoint;
+  }
+});
+
+test("Patent adapter endpoint failure falls through instead of inventing a draft", async () => {
+  const previousEndpoint = process.env.PATENT_ADAPTER_ENDPOINT;
+  const previousOpenAI = process.env.OPENAI_API_KEY;
+  const previousFetch = globalThis.fetch;
+  process.env.PATENT_ADAPTER_ENDPOINT = "https://example.test/v1/chat/completions";
+  delete process.env.OPENAI_API_KEY;
+  globalThis.fetch = async () => new Response("upstream error", { status: 503 });
+  try { assert.equal(await runRoleProvider("invention", "A bounded test brief."), null); }
+  finally {
+    globalThis.fetch = previousFetch;
+    if (previousEndpoint === undefined) delete process.env.PATENT_ADAPTER_ENDPOINT; else process.env.PATENT_ADAPTER_ENDPOINT = previousEndpoint;
+    if (previousOpenAI === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = previousOpenAI;
+  }
+});
