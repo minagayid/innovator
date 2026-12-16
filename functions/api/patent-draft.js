@@ -65,6 +65,14 @@ export const onRequestPost = async ({ request }) => {
   const brief = typeof body?.brief === "string" ? body.brief.trim() : "";
   if (!brief) return json({ error: "a brief is required" }, 400);
   if (brief.length > 4000) return json({ error: "brief is too long (4000 characters max)" }, 400);
+  // The adapter was trained on English patent text only. Refuse other scripts instead of
+  // returning fluent-looking nonsense.
+  if (/[\u0590-\u05FF\u0600-\u06FF\u0750-\u077F\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/.test(brief)) {
+    return json({
+      error: "the model was trained on English patents only; describe the invention in English",
+      state: "unsupported_language",
+    }, 400);
+  }
   const maxTokens = clamp(Number(body?.max_new_tokens) || 48, 8, 96);
   const started = Date.now();
 

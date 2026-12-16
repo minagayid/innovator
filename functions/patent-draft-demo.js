@@ -30,6 +30,8 @@ const page = `<!doctype html>
   .draft { white-space:pre-wrap; font-size:15px; }
   .meta { margin-top:12px; padding-top:12px; border-top:1px solid var(--line); font-size:12px; color:var(--dim); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
   .note { margin-top:14px; font-size:12px; color:var(--warn); }
+  .rule { margin:0 0 8px; font-size:13px; color:var(--warn); }
+  .meta, #meta { direction:ltr; unicode-bidi:isolate; text-align:left; }
   [dir="rtl"] body, [dir="rtl"] textarea, [dir="rtl"] .draft { text-align:right; }
 </style>
 </head>
@@ -42,7 +44,8 @@ const page = `<!doctype html>
   <h1 id="h">Patent draft, live</h1>
   <p class="sub" id="s"></p>
   <label id="lb" for="brief"></label>
-  <textarea id="brief" placeholder=""></textarea>
+  <p class="rule" id="rule" hidden></p>
+  <textarea id="brief" dir="ltr" placeholder=""></textarea>
   <div class="row">
     <button class="go" id="go"></button>
     <span class="status" id="status"></span>
@@ -66,6 +69,8 @@ const T = {
     note: 'The output is a draft for a human to check. It is not a filing, not a novelty search, and not legal advice.',
     served: 'Served by',
     secs: 'round trip',
+    rule: '',
+    reject: '',
   },
   ar: {
     h: 'مسودة براءة، مباشرة',
@@ -76,6 +81,8 @@ const T = {
     working: 'جارٍ الكتابة، نحو ٨ ثوانٍ...',
     waking: 'النموذج يستيقظ، إعادة المحاولة...',
     note: 'الناتج مسودة يراجعها إنسان. ليست طلب تسجيل ولا بحثًا عن الجدة ولا استشارة قانونية.',
+    rule: 'النموذج مدرَّب على براءات اختراع إنجليزية فقط. اكتب وصف الاختراع بالإنجليزية، وستعود المسودة بالإنجليزية.',
+    reject: 'اكتب الوصف بالإنجليزية من فضلك: النموذج لا يكتب بالعربية.',
     served: 'يخدمها',
     secs: 'زمن الرحلة',
   },
@@ -91,6 +98,9 @@ function apply() {
   document.getElementById('brief').placeholder = t.ph;
   document.getElementById('go').textContent = t.go;
   document.getElementById('note').textContent = t.note;
+  const rule = document.getElementById('rule');
+  rule.textContent = t.rule || '';
+  rule.hidden = !t.rule;
   document.getElementById('en').setAttribute('aria-pressed', String(lang === 'en'));
   document.getElementById('ar').setAttribute('aria-pressed', String(lang === 'ar'));
 }
@@ -120,9 +130,16 @@ async function ask(brief) {
   throw new Error('the model did not wake up in time');
 }
 
+const NON_LATIN = /[\u0590-\u05FF\u0600-\u06FF\u0750-\u077F\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/;
+
 go.onclick = async function () {
   const brief = document.getElementById('brief').value.trim();
   if (!brief) { document.getElementById('brief').focus(); return; }
+  if (NON_LATIN.test(brief)) {
+    status.innerHTML = '<b>' + T[lang].reject + '</b>';
+    document.getElementById('card').hidden = true;
+    return;
+  }
   go.disabled = true;
   document.getElementById('card').hidden = true;
   const started = Date.now();
