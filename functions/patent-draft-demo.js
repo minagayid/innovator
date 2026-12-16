@@ -32,7 +32,9 @@ const page = `<!doctype html>
   .note { margin-top:14px; font-size:12px; color:var(--warn); }
   .rule { margin:0 0 8px; font-size:13px; color:var(--warn); }
   .meta, #meta { direction:ltr; unicode-bidi:isolate; text-align:left; }
-  [dir="rtl"] body, [dir="rtl"] textarea, [dir="rtl"] .draft { text-align:right; }
+  [dir="rtl"] body { text-align:right; }
+  /* The brief and the draft are English even when the interface is Arabic. */
+  textarea[dir="ltr"], .draft { direction:ltr; unicode-bidi:isolate; text-align:left; }
 </style>
 </head>
 <body>
