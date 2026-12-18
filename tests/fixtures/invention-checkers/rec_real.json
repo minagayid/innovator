@@ -1,0 +1,32 @@
+{
+ "source": "Innovator record IN-2026-041 rev 2, local repo path",
+ "mechanism": "passive radiative condenser: 0.9 m2 corrugated aluminium, 6 deg tilt, PE film cover",
+ "baseline": "bare aluminium plate of equal projected area, same night",
+ "units": "SI (m, kg, s, K, J)",
+ "stop": "stop if measured yield < 0.15 L/m2/night or if dew point margin < 1 K",
+ "next_test": "one night, two coupons, alternating positions, dew point logger",
+ "evidence": [
+  {
+   "kind": "computed",
+   "value": "0.31 L/m2/night",
+   "reference": "eq. 5, sky temp 15 K below ambient, h 8 W/m2K"
+  },
+  {
+   "kind": "sourced",
+   "value": "sky depression 12-20 K",
+   "reference": "doi:10.1016/j.solener.2019.xx (abstract only)"
+  },
+  {
+   "kind": "assumed",
+   "value": "aluminium emissivity 0.9",
+   "reference": "no coupon measurement yet"
+  },
+  {
+   "kind": "measured",
+   "value": "0.29 L/m2/night",
+   "reference": "run 2, 2026-12-16",
+   "trace": "trace_2026-12-16.csv",
+   "instrument": "0.1 mL graduated cylinder, cal 2026-11-30"
+  }
+ ]
+}

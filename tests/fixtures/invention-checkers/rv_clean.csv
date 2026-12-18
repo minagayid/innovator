@@ -1,0 +1,3 @@
+id,discipline,owner,reviewer,challenge,reply,evidence,disposition,blocked_operation,next_test
+C-01,DFM,design owner,mfg reviewer,stock 0.2 mm runs 0.18-0.22,tolerance stack redone,drawing D-02 coord 12,VERIFIED,NONE,none
+C-02,MEASUREMENT,design owner,metrology reviewer,cylinder resolution 0.1 mL too coarse at 30 mL,switched to gravimetric,scale cal 2026-11-30,VERIFIED,NONE,none

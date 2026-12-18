@@ -40,6 +40,7 @@ Adapt to the invention, but normally include a concept summary/version; requirem
 - Critical assumptions have a falsification or test path.
 - Safety/compliance questions have an owner or remain explicitly unresolved.
 - Visual polish has not upgraded an unsupported claim.
+- A package cannot be marked refined without a dimensioned part list, a mass and energy budget, and a cost driver.
 
 ## Related skills
 
@@ -47,3 +48,6 @@ Adapt to the invention, but normally include a concept summary/version; requirem
 - `patent-figure-preparation` organizes patent-oriented draft figures and consistency checks.
 - `bounded-invention-engineering` supports quantitative model/test work.
 - `invention-validation-lab` supports prior-art boundaries and kill/continue/reframe decisions.
+- `innovator-prototype-dossier` produces the first-article dossier the handoff depends on, with a content-reading checker.
+- `innovator-engineering-debate` supplies the DFM and measurement objections that hold a release.
+- `innovator-disclosure-review` checks that a disclosure's evidence is evidence before it leaves the building.

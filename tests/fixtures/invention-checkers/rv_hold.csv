@@ -1,0 +1,3 @@
+id,discipline,owner,reviewer,challenge,reply,evidence,disposition,blocked_operation,next_test
+C-01,DFM,design owner,mfg reviewer,foil crease at frame clip,frame revised to 4 mm radius,D-03 section B,REVISED,first-article order,bend coupon
+C-02,MEASUREMENT,design owner,metrology reviewer,dew point logger uncalibrated,calibration booked,cal cert pending,OPEN,bench night 1,calibrated logger

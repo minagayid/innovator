@@ -1,0 +1,5 @@
+interface:
+  display_name: "Innovator Prototype Dossier"
+  short_description: "Prepare drawings, parts and first-article test records"
+  default_prompt: "Use $innovator-prototype-dossier to develop a private, testable first article and list unresolved interfaces."
+

@@ -25,6 +25,27 @@ def find_any(directory: Path, patterns: tuple[str, ...]) -> bool:
     return any(any(directory.glob(pattern)) for pattern in patterns)
 
 
+SOURCE_SUFFIXES = (".py", ".ipynb", ".m", ".jl", ".R")
+
+
+def find_source(directory: Path) -> list[Path]:
+    """Model source, excluding tests.
+
+    The old glob matched *.py, so test_model.py alone satisfied "simulation
+    source" with no model behind it. A test exercises a model; it is not one.
+    """
+    found = []
+    for path in directory.rglob("*"):
+        if not path.is_file() or path.suffix not in SOURCE_SUFFIXES:
+            continue
+        if "tests" in path.relative_to(directory).parts[:-1]:
+            continue
+        if path.name.startswith("test_") or path.stem.endswith("_test"):
+            continue
+        found.append(path)
+    return found
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("workspace", type=Path, help="Path to one invention workspace.")
@@ -46,8 +67,8 @@ def main() -> None:
                 failures.append(f"missing simulation artifact: simulation/{item}")
         if not find_any(simulation, ("*MODEL_SPEC.md", "*SIMULATION_SPEC.md")):
             failures.append("no model or simulation specification found under simulation/")
-        if not find_any(simulation, ("*.py", "*.ipynb", "*.m", "*.jl", "*.R")):
-            failures.append("no simulation source found under simulation/")
+        if not find_source(simulation):
+            failures.append("no simulation source found under simulation/ (tests do not count)")
         if not find_any(simulation, ("test_*.py", "*_test.py", "tests/**")):
             warnings.append("no named regression test found under simulation/")
         if not find_any(simulation, ("outputs/*.json", "outputs/**/*.json")):
@@ -74,3 +95,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

@@ -1,0 +1,4 @@
+id,part,qty,material,spec,make_buy,inspection
+P-01,corrugated foil,1,aluminium 1050,"0.2 mm, 0.9 m2",buy,thickness gauge
+P-02,frame,2,extruded aluminium,20x20,buy,dimensional
+P-03,reservoir,1,HDPE,2 L,buy,visual

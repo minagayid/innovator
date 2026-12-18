@@ -60,3 +60,11 @@ Before adding a GitHub Pages workflow, inspect the application runtime. GitHub P
 ## Completion gate
 
 Do not call an invention “validated” unless the report says **what was validated**, under what finite conditions, by which versioned source, and what remains unresolved. A compelling render, a passing unit test, or an external link alone never closes the proof gap.
+
+A package cannot be marked refined without a dimensioned part list, a mass and energy budget, and a cost driver.
+
+## Related skills
+
+- `innovator-prototype-dossier` turns a selected concept into a quoteable first article with a BOM, dimensions and inspection limits, and its `scripts/check.py` reads the CAD and drawing content rather than the filenames.
+- `innovator-engineering-debate` runs the DFM and measurement objections; only objections still OPEN or REVISED hold a release.
+- `innovator-disclosure-review` checks a disclosure draft for evidence that is actually evidence, not assumptions with invented units.

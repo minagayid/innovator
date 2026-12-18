@@ -1,0 +1,5 @@
+interface:
+  display_name: "Innovator Engineering Debate"
+  short_description: "Challenge manufacturability and test decision limits"
+  default_prompt: "Use $innovator-engineering-debate to challenge the proposed first article and document residual holds."
+

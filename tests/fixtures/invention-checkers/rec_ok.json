@@ -1,0 +1,15 @@
+{
+ "source": "innovator-rev-a1f3 / disclosure draft 2026-12-17",
+ "mechanism": "radiative condensation on a corrugated foil",
+ "baseline": "unassisted foil, same area",
+ "units": "SI",
+ "stop": "stop if yield gain < 5% of baseline",
+ "next_test": "bench coupon at 30% RH",
+ "evidence": [
+  {
+   "kind": "computed",
+   "value": "0.42 L/m2/day",
+   "reference": "eq. 4, h_fg 2.45 MJ/kg"
+  }
+ ]
+}

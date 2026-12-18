@@ -1,0 +1,3 @@
+id,discipline,owner,reviewer,challenge,reply,evidence,disposition,blocked_operation,next_test
+C-01,DFM,design owner,mfg reviewer,objection that was wrong,withdrawn after recalculation,calc sheet 4,WITHDRAWN,first-article order,none
+C-02,MEASUREMENT,design owner,metrology reviewer,also withdrawn,withdrawn,calc sheet 5,WITHDRAWN,first-article order,none
