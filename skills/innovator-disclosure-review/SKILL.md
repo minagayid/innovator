@@ -20,4 +20,15 @@ description: Turn an existing Innovator invention and a reference publication in
 8. Pre-register specimens, randomization, repeats, negative controls, uncertainty and pass/hold criteria. Reproduce the model in a clean directory. Inspect rendered pages and reopen the archive. Return the decision, missing evidence, owner and cheapest next test. Preserve a versioned private bundle and publish only the generic procedure to a shared knowledge base.
 9. In Innovator create a separate private record per revision. Store source, mechanism, evidence, assumptions, model, figures, claim map, tests, risks and decision as linked fields. On a dimension change invalidate calculations, figures and linked claims. Permit export of drafts with visible gaps. Keep filing and production actions separate, manually reviewed and disabled by default.
 
-Run scripts/check.py on a JSON record. Required strings are source, mechanism, baseline, units, stop, next_test. Evidence must be a nonempty array of objects with kind (assumed, sourced, computed or measured), value and reference. Measured entries require a trace and instrument. This check tests structure only. A passing check authorizes no release.
+Run scripts/check.py on a JSON record. This paragraph is the checker's contract; if the two ever disagree, the checker is wrong.
+
+Required strings: source, mechanism, baseline, units, stop, next_test.
+
+- `units` must name a unit system (SI, CGS, Imperial, US customary) or contain at least one real unit. `N*m`, `N m` and `Nm` are the same unit and all pass. A word that is not a unit, such as `bananas`, holds the record.
+- Every evidence row needs `kind` (assumed, sourced, computed or measured), a `value` and a `reference`.
+- A `value` must be a value. A word such as `a lot`, `unknown`, `n/a` or `tbd` holds the record, because a record cannot be checked against a shrug.
+- A `reference` must resolve to something a reader can open: a URL, a DOI, a file path, a dated run, or a numbered place such as `eq. 4`, `sheet 4`, `table 2` or `run 3`. `gut feel` and `none` do not resolve.
+- At least one row must be sourced, computed or measured. A record made only of assumptions has no evidence to check, so it holds however well it is formatted.
+- Measured entries also require a `trace` and an `instrument`.
+
+Exit 0 means the structure and those evidence rules pass, and it prints DRAFT STRUCTURE OK / NO RELEASE. Exit 1 means HOLD with the failing field named. This check tests structure and evidence form only: it cannot tell whether a value is correct, and a passing check authorizes no release.

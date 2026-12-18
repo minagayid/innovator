@@ -94,10 +94,58 @@ class Disclosure(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn('value', out)
 
-    def test_the_good_records_still_pass(self):
-        for name in ('rec_ok.json', 'rec_real.json'):
-            code, out = run(DISCLOSURE, FIX / name)
-            self.assertEqual(code, 0, out)
+    def test_the_good_record_still_passes(self):
+        code, out = run(DISCLOSURE, FIX / 'rec_ok.json')
+        self.assertEqual(code, 0, out)
+
+    def test_rec_real_now_holds_on_its_third_row(self):
+        # rec_real's third evidence row is assumed, and its reference reads
+        # "no coupon measurement yet". That is an honest sentence and it is not a
+        # reference: there is nothing to open. Under the reference rule it holds,
+        # which is the rule doing its job rather than a regression.
+        code, out = run(DISCLOSURE, FIX / 'rec_real.json')
+        self.assertEqual(code, 1, out)
+        self.assertIn('HOLD reference', out)
+
+    def test_a_url_or_a_dated_run_resolves(self):
+        for ref in ('https://doi.org/10.1016/j.solener.2019.01.001', 'run 2, 2026-12-16',
+                    'sheet 4', 'eq. 5', 'tests/trace_2026-12-16.csv'):
+            record = {
+                'source': 's', 'mechanism': 'm', 'baseline': 'b', 'units': 'SI',
+                'stop': 'x', 'next_test': 'y',
+                'evidence': [{'kind': 'computed', 'value': '0.4 L/m2/day', 'reference': ref}],
+            }
+            with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as f:
+                json.dump(record, f)
+                path = f.name
+            code, out = run(DISCLOSURE, path)
+            self.assertEqual(code, 0, ref + ' should resolve: ' + out)
+
+    def test_a_placeholder_reference_does_not_resolve(self):
+        record = {
+            'source': 's', 'mechanism': 'm', 'baseline': 'b', 'units': 'SI',
+            'stop': 'x', 'next_test': 'y',
+            'evidence': [{'kind': 'computed', 'value': '0.4 L/m2/day', 'reference': 'gut feel'}],
+        }
+        with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as f:
+            json.dump(record, f)
+            path = f.name
+        code, out = run(DISCLOSURE, path)
+        self.assertEqual(code, 1, out)
+        self.assertIn('HOLD reference', out)
+
+    def test_compound_units_are_accepted_in_their_common_spellings(self):
+        for units in ('N*m', 'N m', 'Nm', 'SI (m, kg, s, K, J)', 'W/m2', 'Pa s'):
+            record = {
+                'source': 's', 'mechanism': 'm', 'baseline': 'b', 'units': units,
+                'stop': 'x', 'next_test': 'y',
+                'evidence': [{'kind': 'computed', 'value': '0.4', 'reference': 'eq. 4'}],
+            }
+            with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as f:
+                json.dump(record, f)
+                path = f.name
+            code, out = run(DISCLOSURE, path)
+            self.assertEqual(code, 0, units + ' should pass: ' + out)
 
 
 class Workspace(unittest.TestCase):

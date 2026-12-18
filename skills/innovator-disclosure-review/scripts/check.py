@@ -1,4 +1,4 @@
-import json,sys
+import json,re,sys
 d=json.load(open(sys.argv[1],encoding="utf8"))
 def require(ok,msg):
     if not ok: raise SystemExit("HOLD "+msg)
@@ -9,9 +9,13 @@ JUNK={'a lot','unknown','n/a','na','tbd','none','-','?','some','many','lots'}
 def real_value(v):
     if isinstance(v,(int,float)):return True
     return full(v) and str(v).strip().casefold() not in JUNK
+# A reference has to point at something a reader can go and open: a URL, a DOI, a
+# file path, a dated run, or a numbered place in a document (eq. 4, sheet 4, table 2).
+RESOLVES=re.compile(r'(https?://|doi:|10\.\d{4,9}/|[/\\]|\b(eq|equation|fig|figure|sheet|section|table|run|lot|batch|trace|test|appendix)\b\.?\s*\d|\b(19|20)\d{2}-\d{2}-\d{2}\b)',re.I)
 def resolves(ref):
-    # A reference has to point at something: a sheet, a file, a DOI, a page, a test id.
-    return full(ref) and ref.strip().casefold() not in JUNK and len(ref.strip())>=4
+    if not full(ref):return False
+    t=ref.strip()
+    return t.casefold() not in JUNK and len(t)>=4 and bool(RESOLVES.search(t))
 for k in "source mechanism baseline units stop next_test".split():
     require(full(d.get(k)),k)
 rows=d.get("evidence")
@@ -37,7 +41,9 @@ def units_ok(text):
     if t.upper().startswith(("SI", "IMPERIAL", "US CUSTOMARY", "CGS")):
         return True
     tokens = [x for x in t.replace(",", " ").replace("(", " ").replace(")", " ").split() if x]
-    return any(tok in UNITS for tok in tokens)
+    # N*m, N m and Nm are the same unit written three ways; all of them are right.
+    norm = {u.replace(" ", "").replace("*", "").replace("\u00b7", "") for u in UNITS}
+    return any(tok in UNITS or tok.replace("*", "").replace("\u00b7", "") in norm for tok in tokens)
 
 require(units_ok(d.get("units")),"units")
 print("DRAFT STRUCTURE OK / NO RELEASE")
