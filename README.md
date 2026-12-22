@@ -1,5 +1,9 @@
 # Innovator
 
+Explore the workspace for turning a problem into a research question, collecting sources and comparing proposed inventions.
+
+[Local development](#local-development) · [Verification commands](#verification-commands) · [Related research model](https://huggingface.co/minagayid/Innovator-Patent-Domain-Adapter) · [Project portfolio](https://minagayid.github.io/projects/)
+
 **Innovator** is a research studio for turning problems into bounded invention candidates. It combines a cross-domain reasoning loop, documented invention research packages, a persistence-backed workspace, and versioned collections of reusable engineering, advanced-mathematics, and innovation skills. The repository retains earlier application material while its reusable-methods surface is now the canonical [`skills.md/eureka_skill/`](skills.md/eureka_skill/) collection.
 
 > **Evidence boundary.** Repository materials can document hypotheses, simulations, finite checks, design studies, and research workflows. They do **not** by themselves establish a theorem, safe physical design, patentability, freedom to operate, certification, manufacturing readiness, or commercial viability.
